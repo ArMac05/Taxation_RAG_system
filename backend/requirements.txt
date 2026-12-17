@@ -1,0 +1,8 @@
+chromadb==1.5.9
+sentence-transformers==6.1.0
+anthropic==1.13.0
+EbookLib==0.20
+beautifulsoup4==4.15.0
+python-dotenv==1.2.4
+fastapi==0.143.0
+uvicorn[standard]==0.54.0

@@ -1,0 +1,7 @@
+.venv/
+db/
+.env
+__pycache__/
+.mypy_cache/
+.DS_Store
+results_*.json

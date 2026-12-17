@@ -7,7 +7,7 @@ from config import EMBED_MODEL
 
 BOOK_PATH:str = "data/your_federal_income_tax_p17.epub"
 
-SKIP_KEYWORDS:tuple[str, ...] = ("nav", "cover", "toc")
+SKIP_KEYWORDS: tuple[str, ...] = ("nav", "cover", "toc", "taxtable", "index")
 
 def load_epub(path:str) -> list[dict[str, str]]:
     '''
@@ -19,6 +19,7 @@ def load_epub(path:str) -> list[dict[str, str]]:
     for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
         name:str = item.get_name()
         if any(k in name.lower() for k in SKIP_KEYWORDS):
+            print(f"skipping {name}")
             continue
         soup = BeautifulSoup(item.get_content(), "html.parser")
         text:str = soup.get_text(separator="\n").strip() # Removing newline
