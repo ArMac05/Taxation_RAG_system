@@ -1,0 +1,389 @@
+/* Layout */
+
+.app {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.column {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.content .column {
+  padding-block: 24px;
+}
+
+.sidebar,
+.sources {
+  flex: none;
+  overflow-y: auto;
+  background: var(--panel);
+}
+
+.sidebar {
+  width: 260px;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border);
+}
+
+.sources {
+  width: 320px;
+  padding: 16px;
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+/* Only used on narrow screens, see the end of this file */
+.backdrop {
+  display: none;
+}
+
+/* Buttons */
+
+button {
+  font: inherit;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sidebar button,
+.icon-button,
+.text-button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.sidebar button:hover,
+.sidebar button[aria-current],
+.icon-button:hover,
+.text-button:hover,
+.text-button[aria-expanded='true'] {
+  background: var(--hover);
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.text-button {
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+/* Sidebar */
+
+.sidebar button {
+  width: 100%;
+  padding: 8px;
+  overflow: hidden;
+  font-size: 14px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar button:focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar .new-question {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar h2 {
+  margin: 16px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sidebar p {
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Title bar */
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.title-bar h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-h);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Question and answer */
+
+.question {
+  width: fit-content;
+  max-width: 85%;
+  margin: 0 0 24px auto;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-h);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.answer {
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.answer p {
+  margin: 0 0 12px;
+}
+
+.answer :is(h1, h2, h3, h4) {
+  margin: 24px 0 8px;
+  font-size: 18px;
+}
+
+/* Start screen */
+
+.start {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12vh 20px 24px;
+  text-align: center;
+}
+
+.start h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--text-h);
+}
+
+.start p {
+  margin-bottom: 16px;
+}
+
+.start button {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  background: var(--surface);
+}
+
+.start button:hover {
+  border-color: var(--accent);
+}
+
+/* Question box */
+
+.composer {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.composer:focus-within,
+.composer.busy {
+  border-color: var(--accent);
+}
+
+/* A light line that circles the box while a question is being answered */
+.shimmer {
+  position: absolute;
+  top: -0.5px;
+  left: -0.5px;
+  width: calc(100% + 1px);
+  height: calc(100% + 1px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The rect's pathLength is 100, so these lengths are percentages of the edge */
+.shimmer rect {
+  width: 100%;
+  height: 100%;
+  rx: 11.5px;
+  fill: none;
+  stroke: var(--shimmer);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 14 86;
+  animation: shimmer 2.5s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    display: none;
+  }
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  padding: 4px;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  color: var(--text-h);
+  background: transparent;
+  resize: none;
+  field-sizing: content; /* grows with the text where supported */
+}
+
+.composer textarea::placeholder {
+  color: var(--text);
+}
+
+.composer button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.composer button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.error {
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  color: var(--text-h);
+}
+
+.disclaimer {
+  padding: 8px 0 12px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.disclaimer a {
+  color: var(--accent);
+}
+
+/* Sources */
+
+.sources h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.sources details {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.sources summary {
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.sources details p {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+/* Narrow screens: panels slide over the page. Keep in step with App.tsx. */
+
+@media (width < 900px) {
+  .sidebar,
+  .sources {
+    position: fixed;
+    inset-block: 0;
+    z-index: 2;
+    width: min(320px, 85vw);
+  }
+
+  .sidebar {
+    left: 0;
+  }
+
+  .sources {
+    right: 0;
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    border: 0;
+    background: rgb(0 0 0 / 50%);
+    cursor: default;
+  }
+}
