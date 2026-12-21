@@ -1,124 +1,326 @@
 [
   {
     "question": "What filing status options do I have?",
-    "expected_sections": [
-      "pub-17_chap_2.xhtml"
+    "expected_phrase": "there are five filing statuses",
+    "expected_pubs": [
+      "p17",
+      "p501"
     ],
-    "expected_phrase": "there are five filing statuses"
+    "kind": "natural"
   },
   {
     "question": "What do I need to gather before I start doing my taxes?",
-    "expected_sections": [
-      "pub-17_back_1.xhtml"
+    "expected_phrase": "after receiving all your wage and earnings statements",
+    "expected_pubs": [
+      "p17"
     ],
-    "expected_phrase": "after receiving all your wage and earnings statements"
+    "kind": "natural"
   },
   {
     "question": "When do I need to file my 2025 taxes by?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "April 15, 2026, is the due date",
+    "expected_pubs": [
+      "p17",
+      "i1040"
     ],
-    "expected_phrase": "April 15, 2026, is the due date"
+    "kind": "natural"
   },
   {
     "question": "How much is the standard deduction for a single person for 2025?",
-    "expected_sections": [
-      "pub-17_front_1.xhtml",
-      "pub-17_chap_10.xhtml"
+    "expected_phrase": "separately-$15,750",
+    "expected_pubs": [
+      "p17",
+      "p501",
+      "i1040"
     ],
-    "expected_phrase": "separately-$15,750"
+    "kind": "natural"
   },
   {
     "question": "What's the penalty if I file my return late?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "but not more than 25%",
+    "expected_pubs": [
+      "p17",
+      "i1040"
     ],
-    "expected_phrase": "but not more than 25%"
+    "kind": "natural"
   },
   {
     "question": "How much extra do I owe if I don't pay my tax bill on time?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "(0.50%) of your unpaid taxes",
+    "expected_pubs": [
+      "p17",
+      "i1040"
     ],
-    "expected_phrase": "(0.50%) of your unpaid taxes"
+    "kind": "natural"
   },
   {
     "question": "My spouse moved out. Can I file as head of household?",
-    "expected_sections": [
-      "pub-17_chap_2.xhtml"
+    "expected_phrase": "last 6 months of the tax year",
+    "expected_pubs": [
+      "p17",
+      "p501"
     ],
-    "expected_phrase": "last 6 months of the tax year"
+    "kind": "natural"
   },
   {
     "question": "Do I have to file a return if my only income is Social Security?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "$32,000 if married filing jointly",
+    "expected_pubs": [
+      "p17",
+      "p915",
+      "p554"
     ],
-    "expected_phrase": "$32,000 if married filing jointly"
+    "kind": "natural"
   },
   {
     "question": "Which of my kids qualify for the child tax credit?",
-    "expected_sections": [
-      "pub-17_chap_3.xhtml"
+    "expected_phrase": "under age 17 at the end of the year",
+    "expected_pubs": [
+      "p17",
+      "p501"
     ],
-    "expected_phrase": "under age 17 at the end of the year"
+    "kind": "natural"
   },
   {
     "question": "My parents claim me as a dependent. Can I claim my own child?",
-    "expected_sections": [
-      "pub-17_chap_3.xhtml"
+    "expected_phrase": "can't claim anyone else as a dependent",
+    "expected_pubs": [
+      "p17",
+      "p501"
     ],
-    "expected_phrase": "can't claim anyone else as a dependent"
+    "kind": "natural"
   },
   {
     "question": "How big a standard deduction can my teenager with a summer job take?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml",
-      "pub-17_chap_10.xhtml"
+    "expected_phrase": "plus $450",
+    "expected_pubs": [
+      "p17",
+      "p501"
     ],
-    "expected_phrase": "plus $450"
+    "kind": "natural"
   },
   {
     "question": "How much of my state and local taxes can I deduct?",
-    "expected_sections": [
-      "pub-17_chap_11.xhtml"
+    "expected_phrase": "limited to $40,000",
+    "expected_pubs": [
+      "p17",
+      "i1040"
     ],
-    "expected_phrase": "limited to $40,000"
+    "kind": "natural"
   },
   {
     "question": "Can I deduct sales tax rather than state income tax?",
-    "expected_sections": [
-      "pub-17_chap_11.xhtml"
+    "expected_phrase": "instead of state and local income taxes",
+    "expected_pubs": [
+      "p17",
+      "i1040"
     ],
-    "expected_phrase": "instead of state and local income taxes"
+    "kind": "natural"
   },
   {
     "question": "When don't I have to make estimated tax payments for 2026?",
-    "expected_sections": [
-      "pub-17_chap_4.xhtml"
+    "expected_phrase": "You had no tax liability for 2025",
+    "expected_pubs": [
+      "p17",
+      "p505"
     ],
-    "expected_phrase": "You had no tax liability for 2025"
+    "kind": "natural"
   },
   {
     "question": "How much can I put into my 401(k) for 2025?",
-    "expected_sections": [
-      "pub-17_front_1.xhtml",
-      "pub-17_chap_5.xhtml"
+    "expected_phrase": "$23,500",
+    "expected_pubs": [
+      "p17",
+      "p525"
     ],
-    "expected_phrase": "$23,500"
+    "kind": "natural"
   },
   {
     "question": "I applied my overpayment to next year's estimated tax. Can I still get it refunded?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "can't change your mind",
+    "expected_pubs": [
+      "p17",
+      "p505"
     ],
-    "expected_phrase": "can't change your mind"
+    "kind": "natural"
   },
   {
     "question": "When is a nonresident alien's return due if no wages were withheld?",
-    "expected_sections": [
-      "pub-17_chap_1.xhtml"
+    "expected_phrase": "June 15, 2026",
+    "expected_pubs": [
+      "p519",
+      "p17"
     ],
-    "expected_phrase": "June 15, 2026"
+    "kind": "natural"
+  },
+  {
+    "question": "What do I report on Form 8606 line 1?",
+    "expected_phrase": "8606, line 1",
+    "expected_pubs": [
+      "p590-a",
+      "p590-b"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "Which part of Form 2441 is for the exclusion for dependent care benefits?",
+    "expected_phrase": "Form 2441, Part III",
+    "expected_pubs": [
+      "p503",
+      "i1040"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "Where do I report HSA distributions from Form 8889?",
+    "expected_phrase": "Form 8889, line 17b",
+    "expected_pubs": [
+      "i1040"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "What is the section 121 exclusion when I sell my home?",
+    "expected_phrase": "section 121 exclusion",
+    "expected_pubs": [
+      "p523"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "Are distributions from a qualified tuition program (529 plan) taxable?",
+    "expected_phrase": "qualified tuition program (QTP)",
+    "expected_pubs": [
+      "p525",
+      "p17",
+      "i1040"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "What is the de minimis safe harbor election for tangible property?",
+    "expected_phrase": "de minimis safe harbor for tangible property",
+    "expected_pubs": [
+      "p334",
+      "p527",
+      "p544",
+      "p547"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "What's the TIGTA phone number to report IRS employee misconduct?",
+    "expected_phrase": "800-366-4484",
+    "expected_pubs": [
+      "p17",
+      "i1040"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "Which box of Form SSA-1099 do I use on the Social Security benefits worksheet?",
+    "expected_phrase": "total amount from box 5 of all your Forms SSA-1099",
+    "expected_pubs": [
+      "p915",
+      "p17",
+      "i1040"
+    ],
+    "kind": "exact_term"
+  },
+  {
+    "question": "What gross income requires a single person 65 or older to file a 2025 return?",
+    "expected_phrase": "$17,750",
+    "expected_pubs": [
+      "p501",
+      "p17",
+      "i1040"
+    ],
+    "kind": "table"
+  },
+  {
+    "question": "What gross income requires a head of household under 65 to file a 2025 return?",
+    "expected_phrase": "$23,625",
+    "expected_pubs": [
+      "p501",
+      "p17",
+      "i1040"
+    ],
+    "kind": "table"
+  },
+  {
+    "question": "Is the distribution from my Roth IRA a qualified distribution?",
+    "expected_phrase": "Is the Distribution from Your Roth IRA a Qualified Distribution?",
+    "expected_pubs": [
+      "p590-b"
+    ],
+    "kind": "figure"
+  },
+  {
+    "question": "How much gain on selling my home can I exclude if I'm married filing jointly?",
+    "expected_phrase": "exclude up to $500,000",
+    "expected_pubs": [
+      "p523",
+      "p554",
+      "p17"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "What percentage of AGI do medical expenses have to exceed to be deductible?",
+    "expected_phrase": "more than 7.5% of your adjusted gross income",
+    "expected_pubs": [
+      "p502",
+      "p17"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "What's the limit on mortgage debt for the home mortgage interest deduction?",
+    "expected_phrase": "$750,000 ($375,000",
+    "expected_pubs": [
+      "p936",
+      "p530"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "At what age do I have to start taking required minimum distributions from my IRA?",
+    "expected_phrase": "reach age 73",
+    "expected_pubs": [
+      "p590-b",
+      "p17",
+      "p554"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "How much of my Social Security benefits can be taxable?",
+    "expected_phrase": "up to 85% of your benefits",
+    "expected_pubs": [
+      "p915",
+      "p17",
+      "p554"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "What's the 2025 standard mileage rate for business driving?",
+    "expected_phrase": "70 cents a mile",
+    "expected_pubs": [
+      "p463",
+      "p334",
+      "p17"
+    ],
+    "kind": "natural"
+  },
+  {
+    "question": "How long do I have to own a home to qualify for the home sale exclusion?",
+    "expected_phrase": "owned the home for at least 2 years",
+    "expected_pubs": [
+      "p523",
+      "p554",
+      "p17"
+    ],
+    "kind": "natural"
   }
 ]
