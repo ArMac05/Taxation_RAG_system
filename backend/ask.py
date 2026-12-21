@@ -1,7 +1,8 @@
 import os
 import re
 import sqlite3
-from typing import Literal
+from collections.abc import Iterator
+from typing import Any, Literal
 
 import anthropic
 import chromadb
@@ -295,14 +296,20 @@ def user_turn(question:str, sources:list[Source]) -> str:
     return f"<passages>\n{passages}\n</passages>\n\nQuestion: {question}"
 
 
-def chat(messages:list[ChatMessage]) -> AskResponse:
+REFUSAL_ANSWER:str = (
+    "Sorry, I can't help with that question. I can answer questions about "
+    "US federal income tax and general personal finance."
+)
+
+
+def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
     """
-    Answer the last message of a conversation. The conversation must alternate
-    user/assistant and end with a user message (checked by the API).
+    Search for the latest question and build the Claude request.
 
     Each question keeps its own passages: earlier questions are rebuilt from their
     source_ids, so every request starts with the same text as the previous one and
     prompt caching makes follow-ups cheaper.
+    Returns (sources for the latest question, arguments for messages.create/stream).
     """
     sources:list[Source] = [to_source(c) for c in retrieve_for_conversation(messages)]
 
@@ -316,22 +323,55 @@ def chat(messages:list[ChatMessage]) -> AskResponse:
             earlier = [to_source(c) for c in load_chunks(m.source_ids[:TOP_k])]
             api_messages.append({"role": "user", "content": user_turn(m.content, earlier)})
 
-    msg = llm.beta.messages.create(
+    request:dict[str, Any] = dict(
         model=MODEL_NAME,
         max_tokens=2000,
         system=SYSTEM_PROMPT,
-        messages=api_messages,  # type: ignore[arg-type]
+        messages=api_messages,
         cache_control={"type": "ephemeral"},   # cache the conversation so far
         # If a safety classifier declines, retry on Anthropic's recommended fallback model
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )
+    return sources, request
 
-    if msg.stop_reason == "refusal":
-        answer = "Sorry, I can't help with that question. I can answer questions about US federal income tax and general personal finance."
-    else:
-        answer = "\n".join(block.text for block in msg.content if block.type == "text")
-    return AskResponse(answer=answer, sources=sources)
+
+def final_answer(message:Any) -> str:
+    """
+    The answer text of a finished message. If every model declined, any partial
+    text is discarded. After a fallback partway through, the answer continues in a
+    new text block, so the blocks are joined as they arrived.
+    """
+    if message.stop_reason == "refusal":
+        return REFUSAL_ANSWER
+    return "".join(block.text for block in message.content if block.type == "text")
+
+
+def chat(messages:list[ChatMessage]) -> AskResponse:
+    """
+    Answer the last message of a conversation. The conversation must alternate
+    user/assistant and end with a user message (checked by the API).
+    """
+    sources, request = prepare(messages)
+    msg = llm.beta.messages.create(**request)
+    return AskResponse(answer=final_answer(msg), sources=sources)
+
+
+def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[str, Any]]:
+    """
+    Stream an answer prepared by prepare(), as (event, data) pairs:
+      ("sources", [...])          first, before Claude starts writing
+      ("text", "...")             each piece of the answer as it's written
+      ("done", {"answer": ...})   the complete answer, which replaces the streamed
+                                  text (it differs after a refusal)
+    Errors from the Anthropic API propagate; the caller reports them.
+    """
+    yield "sources", [s.model_dump() for s in sources]
+    with llm.beta.messages.stream(**request) as stream:
+        for text in stream.text_stream:
+            yield "text", text
+        message = stream.get_final_message()
+    yield "done", {"answer": final_answer(message)}
 
 
 def ask(question:str) -> AskResponse:

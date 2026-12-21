@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { ApiError, sendMessage } from './api'
+import { ApiError, StreamError, streamMessage, type Source } from './api'
 import { Composer } from './Composer'
 import {
   addTurn,
@@ -43,6 +43,9 @@ function getErrorMessage(error: unknown): string {
     }
   }
   // fetch throws a TypeError when it gets no usable response
+  if (error instanceof StreamError) {
+    return 'The answer was interrupted. Please try again.'
+  }
   if (error instanceof TypeError) {
     return "Can't reach the server. Check that the backend is running."
   }
@@ -54,10 +57,13 @@ function newConversationId(): number {
   return Date.now()
 }
 
-// The question being answered, and the conversation it belongs to (null: a new one)
+// The question being answered, and the conversation it belongs to (null: a new one).
+// Sources and the answer fill in as they stream.
 interface Pending {
   conversationId: number | null
   question: string
+  sources: Source[] | null
+  answer: string
 }
 
 function App() {
@@ -77,9 +83,12 @@ function App() {
   const pendingHere = pending !== null && pending.conversationId === (selected?.id ?? null)
   const full = turns.length >= MAX_TURNS
   const title = selected ? conversationTitle(selected) : (pendingHere ? pending.question : null)
-  const sourcesIndex = sourcesTurn ?? turns.length - 1
-  const latestSources = turns[sourcesIndex]?.result.sources
+  // While an answer streams, its sources show unless an earlier answer's were picked
+  const streamingSources = pendingHere && sourcesTurn === null ? pending.sources : null
+  const sourcesIndex = streamingSources ? turns.length : (sourcesTurn ?? turns.length - 1)
+  const latestSources = streamingSources ?? turns[sourcesIndex]?.result.sources
   const shownSources = latestSources && latestSources.length > 0 ? latestSources : null
+  const shownTurnCount = turns.length + (streamingSources ? 1 : 0)
 
   function closePanels() {
     setSidebarOpen(false)
@@ -89,10 +98,11 @@ function App() {
   useEffect(() => saveConversations(conversations), [conversations])
   useEffect(() => onConversationsChange(() => setConversations(loadConversations())), [])
 
-  // Keep the newest question or answer in view
+  // Keep the newest question or answer in view, also while the answer streams
+  const streamedLength = pendingHere ? pending.answer.length : 0
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
-  }, [turns.length, pendingHere])
+  }, [turns.length, pendingHere, streamedLength])
 
   useEffect(() => {
     function handleWidthChange() {
@@ -127,12 +137,17 @@ function App() {
     const question = draft.trim()
     const conversation = selected && !full ? selected : null
     const conversationId = conversation?.id ?? newConversationId()
-    setPending({ conversationId: conversation?.id ?? null, question })
+    setPending({ conversationId: conversation?.id ?? null, question, sources: null, answer: '' })
+    setSourcesTurn(null)
     setDraft('')
     setError(null)
 
     try {
-      const result = await sendMessage(conversation?.turns ?? [], question)
+      const result = await streamMessage(conversation?.turns ?? [], question, {
+        onSources: (sources) => setPending((current) => current && { ...current, sources }),
+        onText: (text) =>
+          setPending((current) => current && { ...current, answer: current.answer + text }),
+      })
       setConversations((current) => addTurn(current, conversationId, { question, result }))
       setSourcesTurn(null) // show the new answer's sources
       // A new chat opens when answered, unless they've opened another chat meanwhile
@@ -208,9 +223,17 @@ function App() {
                 </section>
               ))}
               {pendingHere && (
-                <section className="turn" aria-label="New question">
+                <section className="turn" aria-label="New question" aria-busy="true">
                   <p className="question">{pending.question}</p>
-                  <p role="status">Searching IRS publications…</p>
+                  {pending.answer ? (
+                    <div className="answer">
+                      <Markdown>{pending.answer}</Markdown>
+                    </div>
+                  ) : (
+                    <p role="status">
+                      {pending.sources ? 'Writing the answer…' : 'Searching IRS publications…'}
+                    </p>
+                  )}
                 </section>
               )}
               <div ref={endRef} />
@@ -268,7 +291,9 @@ function App() {
         <SourcesPanel
           key={`${selected?.id}-${sourcesIndex}`}
           sources={shownSources}
-          label={turns.length > 1 ? `Answer ${sourcesIndex + 1} of ${turns.length}` : undefined}
+          label={
+            shownTurnCount > 1 ? `Answer ${sourcesIndex + 1} of ${shownTurnCount}` : undefined
+          }
         />
       )}
 
