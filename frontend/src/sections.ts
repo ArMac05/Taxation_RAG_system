@@ -1,3 +1,6 @@
+// Only for answers saved in history before multi-publication search, whose
+// sources and citations use Publication 17 file names. New answers carry
+// publication and section names from the API (see Source in api.ts).
 const SECTION_NAMES: Record<string, string> = {
   front_1: "What's New",
   part_1: 'Part 1: The Income Tax Return',
