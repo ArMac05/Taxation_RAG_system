@@ -20,7 +20,8 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 3. Evaluation across publications | **Done** (2026-12-20) |
 | 4. API and frontend use the new chunk metadata | **Done** (2026-12-20) |
 | 5. Conversations | **Done** (2026-12-20) |
-| 6. Streaming | Next |
+| 6. Streaming | **Done** (2026-12-20) |
+| 7. Evaluation of conversations and answers | Next |
 
 ## Path 1: system design
 
@@ -29,7 +30,7 @@ The server stays stateless and does not store conversations. For each message it
 1. Validates the conversation the browser sent, and applies the rate limit.
 2. Searches the publications (hybrid search) for the latest question, and again with the previous 2 questions included, then merges the two.
 3. Sends the conversation to Claude, with each question's passages attached to that question.
-4. Returns the answer and its sources. (Streaming, sources first, is the next step.)
+4. Streams the reply back: the sources first, then the answer as it's written, then the complete answer.
 
 ### Decisions
 
@@ -40,7 +41,7 @@ The server stays stateless and does not store conversations. For each message it
 | 3 | Where the passages go | Next to each user message, not in the system prompt, so the earlier conversation stays identical and prompt caching makes follow-ups cheap | **Done** (step 5) |
 | 4 | Limits | Length cap per message (500 characters, as now). **20 messages per conversation** (10 questions, 10 answers), then a "start a new chat" prompt. **Rate limit per IP: 10 messages a minute, 100 a day.** Monthly spending cap in the Anthropic Console. The server checks the conversation it receives (roles alternate, lengths and count within limits) | **Done** (step 5), except the spending cap, which is set in the Console |
 | 5 | Topic limits | In scope: US federal income tax, plus general personal finance education (budgeting, saving, how IRAs, 401(k)s and credit work). Declines personalised investment advice ("should I buy X?"). Tax answers must come from the IRS passages and cite them; finance-basics explanations may use general knowledge but must say they aren't from IRS sources. Set in the system prompt and checked in the evaluation | **Done** in the system prompt (step 5); not yet in the evaluation |
-| 6 | Streaming | Send sources first, then stream the answer as it's written | Proposed |
+| 6 | Streaming | Send sources first, then stream the answer as it's written | **Done** (step 6) |
 | 7 | Quality checks | Extend `eval.py` with multi-turn conversations, answer checks and questions it should decline. Run it before every change to prompts or search | **Partly done:** retrieval evaluation covers all publications (step 3). Multi-turn, answer and decline checks remain |
 
 ### Out of scope for now
@@ -155,9 +156,41 @@ Done: the API returns `pub_name`, `pub_title`, `edition`, `section_path`, `headi
 - **Limit:** after 10 questions the question box is replaced by "This chat has reached its limit of 10 questions" and a "Start a new chat" button. Too many messages (429) gets its own error message.
 - Limits are defined twice and must stay in step: `MAX_MESSAGES` in `backend/ask.py` and `MAX_TURNS` in `frontend/src/history.ts`.
 
-## Step 6: Streaming — next
+## Step 6: Streaming — done
 
-- Stream answers as they're written, sending the sources first so the panel fills straight away (decision 6).
+### Backend
+
+- **`POST /chat/stream`** (`api.py`) takes the same request as `/chat` and returns server-sent events:
+  - `sources`: the sources, sent as soon as the search finishes
+  - `text`: each piece of the answer as it's written
+  - `done`: `{"answer": ...}`, the complete answer, which replaces the streamed text
+  - `error`: `{"message": ...}`, if the answer fails partway
+- **Before streaming starts:** the request checks, the rate limit and the search run first, so their failures still return normal 422, 429 or 500 codes. Only Claude's answer is streamed.
+- **Partway failures** (Anthropic API errors or anything else) become an `error` event and are logged; the HTTP status has already been sent as 200.
+- **Shared request building** (`ask.py`): `prepare()` builds the Claude request for both `/chat` and `/chat/stream`, so their prompt, caching and refusal fallback can't drift apart. `chat_stream()` uses the SDK's `messages.stream()` and `get_final_message()`.
+- **Refusals:** with the refusal fallback, a decline partway through keeps the partial text and the fallback model continues on the same stream. If every model declines, `done` carries the "can't help with that" message instead, so the final answer always comes from `done`, not from the streamed text.
+- Headers `Cache-Control: no-cache` and `X-Accel-Buffering: no` stop proxies from holding the stream back.
+
+### Frontend
+
+- `streamMessage()` in `api.ts` reads the events with `fetch` and a stream reader. `sendMessage()` (non-streaming `/chat`) is kept for scripts and tests.
+- The page shows "Searching IRS publications…", then "Writing the answer…" once the sources arrive, then the answer as it grows, scrolling to keep it in view. Sources for the answer being written are available straight away.
+- A turn is saved to history only when `done` arrives. An `error` event or a dropped connection shows "The answer was interrupted. Please try again." and gives the question back.
+
+### Timings (real server, one question)
+
+Sources at 0.0 s, first words at 5.5 s, finished at 9.4 s. Before streaming, nothing showed for the whole 9–12 s.
+
+The 5.5 s before the first words is Claude thinking at its default effort (`high` on Claude Sonnet 5.5). A lower effort (`medium` or `low`) would usually start sooner but can reduce answer quality; measure it with answer checks in the evaluation (step 7) before changing it.
+
+## Step 7: Evaluation of conversations and answers — next
+
+Extend `eval.py` (decision 7):
+
+- **Multi-turn questions:** follow-ups such as "what about married couples?", checking that search uses the earlier questions. Needed before tuning `CONTEXT_WEIGHT`.
+- **Answer checks:** not just the retrieved passages, but whether the answer is correct, cites its sources and says which tax year applies.
+- **Questions it should decline:** personalised investment advice and off-topic questions, plus finance-basics questions that must be labelled as not from IRS sources.
+- These checks call Claude, so they cost money per run; keep them separate from the free retrieval checks.
 
 ## Things to watch
 
@@ -170,6 +203,6 @@ Done: the API returns `pub_name`, `pub_title`, `edition`, `section_path`, `headi
 
 ## Later steps (Path 1)
 
-1. Streaming (step 6).
-2. Extend the evaluation (decision 7): multi-turn conversations, answer checks, and questions it should decline (investment advice, off-topic).
+1. Extend the evaluation (step 7).
+2. With answer checks in place, measure a lower effort setting to cut the wait before the first words.
 3. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.

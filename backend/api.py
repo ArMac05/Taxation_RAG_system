@@ -1,12 +1,16 @@
+import json
+import logging
 import os
 import re
 import threading
 import time
 from collections import defaultdict, deque
+from collections.abc import Iterator
 
 import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from ask import (
@@ -18,7 +22,11 @@ from ask import (
     ChatMessage,
     ask,
     chat,
+    chat_stream,
+    prepare,
 )
+
+log = logging.getLogger("api")
 
 app = FastAPI(title="Tax Rag API")
 
@@ -137,6 +145,43 @@ def chat_endpoint(req:ChatRequest) -> AskResponse:
         return chat(req.messages)
     except anthropic.APIError as exc:
         raise HTTPException(status_code=502, detail="LLM request failed") from exc
+
+
+def server_sent_events(events) -> Iterator[str]:
+    """
+    Format (event, data) pairs as server-sent events. An error partway through
+    becomes an "error" event: the HTTP status (200) has already been sent.
+    """
+    try:
+        for event, data in events:
+            yield f"event: {event}\ndata: {json.dumps(data)}\n\n"
+    except anthropic.APIError:
+        log.exception("Claude request failed while streaming")
+        yield 'event: error\ndata: {"message": "LLM request failed"}\n\n'
+    except Exception:
+        log.exception("Streaming failed")
+        yield 'event: error\ndata: {"message": "Something went wrong"}\n\n'
+
+
+@app.post("/chat/stream", dependencies=[Depends(rate_limit)])
+def chat_stream_endpoint(req:ChatRequest) -> StreamingResponse:
+    """
+    Like /chat, but streams the answer as server-sent events:
+      event: sources  data: [ ...sources... ]      first, before Claude starts writing
+      event: text     data: "..."                  each piece of the answer
+      event: done     data: {"answer": "..."}      the complete answer; replaces the
+                                                   streamed text
+      event: error    data: {"message": "..."}     if the answer fails partway
+    Checks, the rate limit and the search run before streaming starts, so their
+    failures still return a normal status code.
+    """
+    sources, request = prepare(req.messages)
+    return StreamingResponse(
+        server_sent_events(chat_stream(sources, request)),
+        media_type="text/event-stream",
+        # Don't let proxies hold the stream back or cache it
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/ask", response_model=AskResponse, dependencies=[Depends(rate_limit)])
