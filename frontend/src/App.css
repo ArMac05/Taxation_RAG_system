@@ -358,6 +358,34 @@ a:focus-visible {
   font-size: 13px;
 }
 
+.sources summary .source-title {
+  font-weight: 600;
+}
+
+.sources summary .source-place {
+  display: block;
+  margin-top: 2px;
+  margin-left: 1.1em; /* line up under the title, past the disclosure marker */
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sources .source-path {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.sources .source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.sources .source-links a {
+  color: var(--accent);
+}
+
 /* Narrow screens: panels slide over the page. Keep in step with App.tsx. */
 
 @media (width < 900px) {

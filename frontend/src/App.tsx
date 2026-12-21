@@ -147,13 +147,13 @@ function App() {
                   <Markdown>{nameSections(selected.result.answer)}</Markdown>
                 </div>
               ) : (
-                <p role="status">Searching Publication 17…</p>
+                <p role="status">Searching IRS publications…</p>
               )}
             </div>
           ) : (
             <div className="start">
               <h2>What's your tax question?</h2>
-              <p>Answers come from IRS Publication 17.</p>
+              <p>Answers come from IRS publications.</p>
               {EXAMPLE_QUESTIONS.map((example) => (
                 <button
                   key={example}
@@ -183,7 +183,7 @@ function App() {
           />
           <p className="disclaimer">
             General information, not tax advice. AI answers can be wrong, so check{' '}
-            <a href="https://www.irs.gov/publications/p17">IRS Publication 17</a>.
+            <a href="https://www.irs.gov/forms-instructions">the IRS publications</a>.
           </p>
         </div>
       </main>

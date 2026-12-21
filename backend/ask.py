@@ -35,8 +35,15 @@ llm = anthropic.Anthropic(
 
 
 class Source(BaseModel):
-    section:str
     text:str
+    pub_id:str              # e.g. "p501"
+    pub_name:str            # e.g. "Pub. 501", "Form 1040 Instructions"
+    pub_title:str           # e.g. "Publication 501 (2025), Dependents, Standard Deduction, ..."
+    edition:str             # e.g. "2025" or "Rev. December 2025"
+    section_path:list[str]  # e.g. ["Part One. The Income Tax Return", "1. Filing Information"]
+    heading:str             # nearest heading above the passage
+    url:str                 # irs.gov page, with the section's anchor when known
+    also_in:list[str]       # other publications with the same passage, e.g. ["Pub. 17"]
 
 class AskResponse(BaseModel):
     answer:str
@@ -162,16 +169,56 @@ def retrieve(question:str, k:int=TOP_k, mode:SearchMode = "hybrid") -> list[tupl
     """
     return [(c["section"], c["text"]) for c in retrieve_chunks(question, k, mode)]
 
+def pub_name(pub_id:str) -> str:
+    """Short citation name: "p590-a" -> "Pub. 590-A", "i1040" -> "Form 1040 Instructions"."""
+    if pub_id.startswith("i"):
+        return f"Form {pub_id[1:].upper()} Instructions"
+    if pub_id.startswith("p"):
+        return f"Pub. {pub_id[1:].upper()}"
+    return pub_id.upper()
+
+
+def to_source(chunk:dict[str, str]) -> Source:
+    """Build an API source from a retrieved chunk and its stored metadata."""
+    pub_id:str = chunk.get("pub_id", "")
+    return Source(
+        text=chunk["text"],
+        pub_id=pub_id,
+        pub_name=pub_name(pub_id),
+        pub_title=chunk.get("pub_title", ""),
+        edition=chunk.get("edition", ""),
+        section_path=[p for p in chunk.get("toc_path", "").split(" > ") if p],
+        heading=chunk.get("heading", ""),
+        url=chunk.get("url", ""),
+        also_in=[pub_name(p) for p in chunk.get("also_in", "").split(", ") if p],
+    )
+
+
+def passage_label(source:Source) -> str:
+    """How a passage is introduced to Claude, e.g.
+    "Pub. 501 (2025 edition) — Filing Status > Head of Household"."""
+    edition:str = f" ({source.edition} edition)" if source.edition else ""
+    where:str = " > ".join(source.section_path) or source.heading
+    return f"{source.pub_name}{edition}" + (f" — {where}" if where else "")
+
+
 def ask(question:str) -> AskResponse:
-    passages = retrieve(question)
-    context:str = "\n\n".join(f"[{sec}]\n{text}" for sec, text in passages)
-    prompt:str =f"""Answer the question only using the context below.
-    Cite the section names you used. If the answer isn't in the context, say you don't know.
+    sources:list[Source] = [to_source(c) for c in retrieve_chunks(question)]
+    context:str = "\n\n".join(
+        f"<passage source=\"{passage_label(s)}\">\n{s.text}\n</passage>" for s in sources
+    )
+    prompt:str = f"""Answer the question using only the IRS passages below.
 
-    Context:
-    {context}
+- Cite the publication and section you used, e.g. (Pub. 501, Filing Status).
+- The passages can come from different editions. When a date, dollar amount or
+  limit depends on the tax year, say which year it applies to.
+- If the passages don't contain the answer, say you don't know.
 
-    Question: {question}"""
+<passages>
+{context}
+</passages>
+
+Question: {question}"""
 
     msg = llm.messages.create(
         model=MODEL_NAME,
@@ -182,7 +229,7 @@ def ask(question:str) -> AskResponse:
     answer:str = "\n".join(block.text for block in msg.content if block.type == "text")
     return AskResponse(
         answer=answer,
-        sources=[Source(section=s, text=t) for s, t in passages]
+        sources=sources
     )
 
 def main() -> None:

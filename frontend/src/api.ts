@@ -1,8 +1,19 @@
 const API_URL = import.meta.env.VITE_API_URL
 
+// Matches Source in backend/ask.py. The metadata fields are optional because
+// answers saved in history before multi-publication search only have
+// `section` (a Publication 17 file name like "pub-17_chap_2.xhtml") and `text`.
 export interface Source {
-    section: string
     text: string
+    pub_id?: string
+    pub_name?: string // e.g. "Pub. 501"
+    pub_title?: string // e.g. "Publication 501 (2025), Dependents, Standard Deduction, ..."
+    edition?: string // e.g. "2025" or "Rev. December 2025"
+    section_path?: string[] // e.g. ["Filing Status", "Head of Household"]
+    heading?: string
+    url?: string // irs.gov page, with the section's anchor when known
+    also_in?: string[] // e.g. ["Pub. 17"]
+    section?: string // old answers only
 }
 
 export interface AskResponse {
