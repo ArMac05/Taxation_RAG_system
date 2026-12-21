@@ -21,8 +21,15 @@ from config import (
 load_dotenv() # reads .env for API Key
 
 
-MODEL_NAME:str = "claude-sonnet-5-5" 
+MODEL_NAME:str = "claude-sonnet-5-5"
 TOP_k:int = 11
+
+# Conversation limits (decision 4 in docs/plan.md). Keep in step with the frontend.
+MAX_MESSAGES:int = 20          # 10 questions + 10 answers, then "start a new chat"
+MAX_QUESTION_CHARS:int = 500
+MAX_ANSWER_CHARS:int = 20_000  # answers sent back by the browser
+CONTEXT_QUESTIONS:int = 2      # earlier questions that also steer the search
+CONTEXT_WEIGHT:float = 0.5     # their weight against the latest question (1.0)
 
 
 embedder = SentenceTransformer(EMBED_MODEL)
@@ -35,6 +42,7 @@ llm = anthropic.Anthropic(
 
 
 class Source(BaseModel):
+    id:str                  # chunk ID, sent back with follow-ups, e.g. "p501-0042"
     text:str
     pub_id:str              # e.g. "p501"
     pub_name:str            # e.g. "Pub. 501", "Form 1040 Instructions"
@@ -143,18 +151,25 @@ def retrieve_chunks(question:str, k:int=TOP_k,
         stored metadata (section, pub_id, toc_path, also_in, url...).
         mode: "hybrid" (keyword + vector, the default), "vector" or "keyword".
     """
+    return load_chunks(rank_ids(question, k, mode))
+
+
+def rank_ids(question:str, k:int=TOP_k, mode:SearchMode = "hybrid") -> list[str]:
+    """Chunk IDs for a question, best first."""
     if mode == "vector":
-        ids = vector_search(question, k)
-    elif mode == "keyword":
-        ids = keyword_search(question, k)
-    else:
-        ids = reciprocal_rank_fusion(
-            [keyword_search(question), vector_search(question)],
-            weights=[KEYWORD_WEIGHT, 1.0],
-        )[:k]
+        return vector_search(question, k)
+    if mode == "keyword":
+        return keyword_search(question, k)
+    return reciprocal_rank_fusion(
+        [keyword_search(question), vector_search(question)],
+        weights=[KEYWORD_WEIGHT, 1.0],
+    )[:k]
+
+
+def load_chunks(ids:list[str]) -> list[dict[str, str]]:
+    """Chunks by ID, in the given order, with their text and metadata. Unknown IDs are skipped."""
     if not ids:
         return []
-
     res = collection.get(ids=ids, include=["documents", "metadatas"])
     by_id = {
         cid: {**{key: str(v) for key, v in (m or {}).items()}, "id": cid, "text": str(d)}
@@ -182,6 +197,7 @@ def to_source(chunk:dict[str, str]) -> Source:
     """Build an API source from a retrieved chunk and its stored metadata."""
     pub_id:str = chunk.get("pub_id", "")
     return Source(
+        id=chunk["id"],
         text=chunk["text"],
         pub_id=pub_id,
         pub_name=pub_name(pub_id),
@@ -202,35 +218,126 @@ def passage_label(source:Source) -> str:
     return f"{source.pub_name}{edition}" + (f" — {where}" if where else "")
 
 
-def ask(question:str) -> AskResponse:
-    sources:list[Source] = [to_source(c) for c in retrieve_chunks(question)]
-    context:str = "\n\n".join(
+# ---------------------------------------------------------------------------
+# Conversations
+# ---------------------------------------------------------------------------
+
+# Fixed text: it is the start of every request, so prompt caching reuses it.
+SYSTEM_PROMPT:str = """You answer questions about US federal income tax and general personal finance.
+
+What you cover:
+- US federal income tax, answered from the IRS passages attached to each question.
+- General personal finance education: budgeting, saving, emergency funds, how IRAs, 401(k)s,
+  HSAs and credit work.
+
+How to answer:
+- Tax answers must come from the IRS passages. Cite the publication and section you used,
+  e.g. (Pub. 501, Filing Status). If the passages don't contain the answer, say you don't know
+  rather than answering from memory.
+- The passages can come from different editions. When a date, dollar amount or limit depends
+  on the tax year, say which year it applies to.
+- For general finance education the passages may not help. You can explain from general
+  knowledge, but say clearly that this part isn't from IRS sources.
+- Use earlier messages in the conversation to understand follow-up questions.
+
+What you decline:
+- Personalised investment advice, such as whether to buy, sell or hold a particular
+  investment, or how to allocate someone's portfolio. Say you can't give that, and offer the
+  general information you can give.
+- Questions outside tax and personal finance. Say briefly what you can help with.
+
+You give general information, not professional tax, legal or financial advice. For decisions
+that depend on someone's full situation, suggest a tax professional."""
+
+
+class ChatMessage(BaseModel):
+    role:Literal["user", "assistant"]
+    content:str
+    # User messages only: the chunk IDs retrieved for this question in an earlier turn,
+    # so the same passages are sent again and the request prefix stays cacheable.
+    source_ids:list[str] = []
+
+
+def search_text(messages:list[ChatMessage]) -> tuple[str, str | None]:
+    """
+    (latest question, latest question plus the previous CONTEXT_QUESTIONS questions).
+    The second is None for the first question in a conversation.
+    """
+    questions:list[str] = [m.content for m in messages if m.role == "user"]
+    latest:str = questions[-1]
+    earlier:list[str] = questions[-1 - CONTEXT_QUESTIONS:-1]
+    return latest, (" ".join(earlier + [latest]) if earlier else None)
+
+
+def retrieve_for_conversation(messages:list[ChatMessage]) -> list[dict[str, str]]:
+    """
+    Search for the latest question. In a follow-up ("what about married couples?"),
+    also search with the earlier questions included and merge the two rankings,
+    with the latest question weighted higher so a change of topic still wins.
+    """
+    latest, with_context = search_text(messages)
+    if with_context is None:
+        return retrieve_chunks(latest)
+    ids = reciprocal_rank_fusion(
+        [rank_ids(latest, SEARCH_CANDIDATES), rank_ids(with_context, SEARCH_CANDIDATES)],
+        weights=[1.0, CONTEXT_WEIGHT],
+    )[:TOP_k]
+    return load_chunks(ids)
+
+
+def user_turn(question:str, sources:list[Source]) -> str:
+    """A user message as Claude sees it: that question's passages, then the question."""
+    if not sources:
+        return question
+    passages:str = "\n\n".join(
         f"<passage source=\"{passage_label(s)}\">\n{s.text}\n</passage>" for s in sources
     )
-    prompt:str = f"""Answer the question using only the IRS passages below.
+    return f"<passages>\n{passages}\n</passages>\n\nQuestion: {question}"
 
-- Cite the publication and section you used, e.g. (Pub. 501, Filing Status).
-- The passages can come from different editions. When a date, dollar amount or
-  limit depends on the tax year, say which year it applies to.
-- If the passages don't contain the answer, say you don't know.
 
-<passages>
-{context}
-</passages>
+def chat(messages:list[ChatMessage]) -> AskResponse:
+    """
+    Answer the last message of a conversation. The conversation must alternate
+    user/assistant and end with a user message (checked by the API).
 
-Question: {question}"""
+    Each question keeps its own passages: earlier questions are rebuilt from their
+    source_ids, so every request starts with the same text as the previous one and
+    prompt caching makes follow-ups cheaper.
+    """
+    sources:list[Source] = [to_source(c) for c in retrieve_for_conversation(messages)]
 
-    msg = llm.messages.create(
+    api_messages:list[dict[str, str]] = []
+    for i, m in enumerate(messages):
+        if m.role == "assistant":
+            api_messages.append({"role": "assistant", "content": m.content})
+        elif i == len(messages) - 1:
+            api_messages.append({"role": "user", "content": user_turn(m.content, sources)})
+        else:
+            earlier = [to_source(c) for c in load_chunks(m.source_ids[:TOP_k])]
+            api_messages.append({"role": "user", "content": user_turn(m.content, earlier)})
+
+    msg = llm.beta.messages.create(
         model=MODEL_NAME,
         max_tokens=2000,
-        messages=[{"role": "user", "content": prompt}]
+        system=SYSTEM_PROMPT,
+        messages=api_messages,  # type: ignore[arg-type]
+        cache_control={"type": "ephemeral"},   # cache the conversation so far
+        # If a safety classifier declines, retry on Anthropic's recommended fallback model
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
     )
 
-    answer:str = "\n".join(block.text for block in msg.content if block.type == "text")
-    return AskResponse(
-        answer=answer,
-        sources=sources
-    )
+    if msg.stop_reason == "refusal":
+        answer = "Sorry, I can't help with that question. I can answer questions about US federal income tax and general personal finance."
+    else:
+        answer = "\n".join(block.text for block in msg.content if block.type == "text")
+    return AskResponse(answer=answer, sources=sources)
+
+
+def ask(question:str) -> AskResponse:
+    """Answer a single question (a one-message conversation)."""
+    return chat([ChatMessage(role="user", content=question)])
+
 
 def main() -> None:
     while True:

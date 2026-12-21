@@ -15,10 +15,16 @@ function sourcePlace(source: Source): string | null {
   return section ?? heading ?? null
 }
 
-export function SourcesPanel({ sources }: { sources: Source[] }) {
+interface SourcesPanelProps {
+  sources: Source[]
+  label?: string // which answer these belong to, e.g. "Answer 2 of 3"
+}
+
+export function SourcesPanel({ sources, label }: SourcesPanelProps) {
   return (
     <aside className="sources" aria-label="Passages searched">
       <h2>Passages searched</h2>
+      {label && <p className="sources-label">{label}</p>}
       {sources.map((source, index) => {
         const place = sourcePlace(source)
         return (

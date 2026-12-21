@@ -18,27 +18,28 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 1. Multi-publication ingestion | **Done** (2026-12-20) |
 | 2. Hybrid search (keyword + vector) | **Done** (2026-12-20) |
 | 3. Evaluation across publications | **Done** (2026-12-20) |
-| 4. API and frontend use the new chunk metadata | Next |
-| 5. Conversations | Later |
+| 4. API and frontend use the new chunk metadata | **Done** (2026-12-20) |
+| 5. Conversations | **Done** (2026-12-20) |
+| 6. Streaming | Next |
 
 ## Path 1: system design
 
 The server stays stateless and does not store conversations. For each message it:
 
-1. Validates the conversation the browser sent.
-2. Searches the publications (hybrid search) using the latest message plus the previous 2–3 messages.
-3. Sends the conversation to Claude, with each message's passages attached to that message.
-4. Streams the reply back, sending the sources first.
+1. Validates the conversation the browser sent, and applies the rate limit.
+2. Searches the publications (hybrid search) for the latest question, and again with the previous 2 questions included, then merges the two.
+3. Sends the conversation to Claude, with each question's passages attached to that question.
+4. Returns the answer and its sources. (Streaming, sources first, is the next step.)
 
 ### Decisions
 
 | # | Decision | Recommendation | Status |
 |---|---|---|---|
-| 1 | Where conversations are stored | In the browser. No database or sign-in until the filing path | Proposed |
-| 2 | Search for follow-ups and more sources | Search using the latest message plus the previous 2–3. Add more IRS publications. Later, if needed, let Claude write its own search query | **Agreed.** More publications and hybrid search are done; follow-up search comes with conversations |
-| 3 | Where the passages go | Next to each user message, not in the system prompt, so the earlier conversation stays identical and prompt caching makes follow-ups cheap | Explained, no objection |
-| 4 | Limits | Length cap per message, message cap per conversation (with a "start a new chat" prompt), server rate limit per visitor, monthly spending cap in the Anthropic Console, server checks the conversation it receives | Proposed |
-| 5 | Topic limits | In scope: US federal income tax and general personal finance education. Declines personalised investment advice and anything its sources can't support. Set in the system prompt and checked in the evaluation | Proposed |
+| 1 | Where conversations are stored | In the browser. No database or sign-in until the filing path | **Agreed** (2026-12-20) |
+| 2 | Search for follow-ups and more sources | Search using the latest message plus the previous 2–3. Add more IRS publications. Later, if needed, let Claude write its own search query | **Done.** More publications, hybrid search and follow-up search (step 5) |
+| 3 | Where the passages go | Next to each user message, not in the system prompt, so the earlier conversation stays identical and prompt caching makes follow-ups cheap | **Done** (step 5) |
+| 4 | Limits | Length cap per message (500 characters, as now). **20 messages per conversation** (10 questions, 10 answers), then a "start a new chat" prompt. **Rate limit per IP: 10 messages a minute, 100 a day.** Monthly spending cap in the Anthropic Console. The server checks the conversation it receives (roles alternate, lengths and count within limits) | **Done** (step 5), except the spending cap, which is set in the Console |
+| 5 | Topic limits | In scope: US federal income tax, plus general personal finance education (budgeting, saving, how IRAs, 401(k)s and credit work). Declines personalised investment advice ("should I buy X?"). Tax answers must come from the IRS passages and cite them; finance-basics explanations may use general knowledge but must say they aren't from IRS sources. Set in the system prompt and checked in the evaluation | **Done** in the system prompt (step 5); not yet in the evaluation |
 | 6 | Streaming | Send sources first, then stream the answer as it's written | Proposed |
 | 7 | Quality checks | Extend `eval.py` with multi-turn conversations, answer checks and questions it should decline. Run it before every change to prompts or search | **Partly done:** retrieval evaluation covers all publications (step 3). Multi-turn, answer and decline checks remain |
 
@@ -125,11 +126,38 @@ Settings in `config.py`: `KEYWORD_WEIGHT = 0.2` (vector search = 1.0), `SEARCH_C
 
 For comparison, the old Pub 17–only setup scored 16/17 phrase hits on the original 17 questions.
 
-## Step 4: API and frontend use the new metadata — next
+## Step 4: API and frontend use the new metadata — done
 
 - **API:** return the new metadata with each source (publication title, edition, section path, heading, link, `also_in`).
 - **Frontend:** replace `frontend/src/sections.ts`, which only knows Pub 17 file names; sources from other publications currently show raw names like `pub-501_body_1.xhtml`. Show e.g. "Pub 501 (2025) — Dependents", link to irs.gov, and "also in Pub 17".
 - **Prompt:** give Claude the publication, edition and section with each passage so its citations name them.
+
+Done: the API returns `pub_name`, `pub_title`, `edition`, `section_path`, `heading`, `url` and `also_in` with each source; the sources panel shows e.g. "Pub. 501 (2025)" with the section, a "Read on IRS.gov" link and "Also in Pub. 17"; Claude cites as (Pub. 501, Filing Status) and says which tax year a figure applies to. Answers saved before this change still display, using `sections.ts`. Known limit: when a section is a whole chapter, the link has no section anchor and opens the publication page.
+
+## Step 5: Conversations — done
+
+### Backend
+
+- **`POST /chat`** (`api.py`) takes the whole conversation, ending with the new question. Each message is `{role, content}`; earlier questions also carry `source_ids`, the chunk IDs found for them. `POST /ask` (one question) is kept for scripts.
+- **Checks on every request** (the browser stores conversations, so nothing is trusted): roles alternate starting with a question and end with one; at most 19 messages, so the 10th answer is the last; questions 3–500 characters; answers up to 20,000 characters; at most 11 source IDs per question, in chunk-ID format, and only on questions. Anything else returns 422.
+- **Rate limit:** 10 messages a minute and 100 a day per client IP, with 429 and `Retry-After` when exceeded. Kept in memory: it resets on restart and isn't shared between server processes, which is fine for one container. Behind a proxy or load balancer, run uvicorn with `--proxy-headers` (and `--forwarded-allow-ips`), or every visitor shares the proxy's IP.
+- **Follow-up search** (`ask.py`): the latest question is searched alone, and again together with the previous 2 questions; the two rankings are merged with reciprocal rank fusion, the latest question weighted 1.0 and the combined search 0.5. A follow-up like "what about married couples?" finds the earlier topic, while a change of topic still wins. Settings: `CONTEXT_QUESTIONS`, `CONTEXT_WEIGHT`.
+- **Passages stay with their question (decision 3).** Earlier questions are rebuilt from their `source_ids`, so each request begins with exactly the text of the previous one and is served from the prompt cache. Tested: the second message of a conversation read 2,870 tokens from the cache, the whole first exchange. Answers saved before conversations have no source IDs; their questions are sent without passages.
+- **System prompt (decision 5):** fixed text, so it's cached too. Tax answers come from the passages and cite them, saying which tax year applies; finance basics may use general knowledge but are labelled as not from IRS sources; personalised investment advice and off-topic questions are declined. Tested with "Should I buy Tesla stock or an index fund?": it declined, then gave labelled general information.
+- **Refusal fallback:** if a safety classifier declines, the API retries on Anthropic's recommended fallback model (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). If it still declines, the user gets a short "can't help with that" message.
+- **Sources** now include each chunk's `id`, which the browser sends back with follow-ups.
+
+### Frontend
+
+- **Conversations in the browser (decision 1):** `history.ts` stores conversations (a list of question-and-answer turns) under the `conversations` key. Questions saved before this change are converted to one-question conversations on first load; the old `question-history` key is left as a backup.
+- **The chat view** shows the whole thread; the question box adds follow-ups ("Ask a follow-up question"). Each answer has a "Sources for this answer" button, and the sources panel says which answer it belongs to.
+- **Sidebar:** "Chat history" with "New chat"; a chat moves to the top when it gets a new answer.
+- **Limit:** after 10 questions the question box is replaced by "This chat has reached its limit of 10 questions" and a "Start a new chat" button. Too many messages (429) gets its own error message.
+- Limits are defined twice and must stay in step: `MAX_MESSAGES` in `backend/ask.py` and `MAX_TURNS` in `frontend/src/history.ts`.
+
+## Step 6: Streaming — next
+
+- Stream answers as they're written, sending the sources first so the panel fills straight away (decision 6).
 
 ## Things to watch
 
@@ -137,11 +165,11 @@ For comparison, the old Pub 17–only setup scored 16/17 phrase hits on the orig
 - **New editions:** re-download and re-run ingestion early each year.
 - **Ingest ahead of time:** the Dockerfile runs `ingest.py` at build time, which builds both the vector database and the keyword index. Never ingest per question.
 - **Evaluation size:** at 35 questions, one question moves the score by about 3%. Grow `eval.json` before fine-tuning search settings further.
+- **No multi-turn evaluation yet:** follow-up search and the topic rules were tested by hand only. Add them to the evaluation before tuning `CONTEXT_WEIGHT` or the system prompt.
+- **Spending cap:** set a monthly cap in the Anthropic Console; the code can't enforce one.
 
 ## Later steps (Path 1)
 
-1. Conversations: the backend accepts the whole conversation, and the sidebar lists conversations instead of single answers. Search uses the latest message plus the previous 2–3.
-2. Settle decisions 1 and 4–7 above.
-3. Streaming.
-4. Extend the evaluation: multi-turn conversations, answer checks and questions it should decline.
-5. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.
+1. Streaming (step 6).
+2. Extend the evaluation (decision 7): multi-turn conversations, answer checks, and questions it should decline (investment advice, off-topic).
+3. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.

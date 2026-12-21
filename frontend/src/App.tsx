@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { ApiError, askQuestion } from './api'
+import { ApiError, sendMessage } from './api'
 import { Composer } from './Composer'
-import { addEntry, loadHistory, onHistoryChange, saveHistory } from './history'
+import {
+  addTurn,
+  conversationTitle,
+  loadConversations,
+  MAX_TURNS,
+  onConversationsChange,
+  saveConversations,
+} from './history'
 import { Icon } from './Icon'
 import { nameSections } from './sections'
 import { Sidebar } from './Sidebar'
@@ -26,7 +33,10 @@ const EXAMPLE_QUESTIONS = [
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 422) {
-      return `Questions must be ${MIN_LENGTH} to ${MAX_LENGTH} characters long.`
+      return `Questions must be ${MIN_LENGTH} to ${MAX_LENGTH} characters long. If this keeps happening, start a new chat.`
+    }
+    if (error.status === 429) {
+      return "You've sent a lot of messages. Please wait a minute and try again."
     }
     if (error.status === 502) {
       return "The AI service couldn't answer just now. Please try again."
@@ -39,26 +49,50 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
+// A new conversation's ID is the time it started
+function newConversationId(): number {
+  return Date.now()
+}
+
+// The question being answered, and the conversation it belongs to (null: a new one)
+interface Pending {
+  conversationId: number | null
+  question: string
+}
+
 function App() {
-  const [entries, setEntries] = useState(loadHistory)
+  const [conversations, setConversations] = useState(loadConversations)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [sourcesTurn, setSourcesTurn] = useState<number | null>(null) // null: the latest answer
   const [draft, setDraft] = useState('')
-  const [pending, setPending] = useState<string | null>(null) // the question being answered
+  const [pending, setPending] = useState<Pending | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(wideScreen.matches)
   const [sourcesOpen, setSourcesOpen] = useState(wideScreen.matches)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
 
-  const selected = entries.find((entry) => entry.id === selectedId)
-  const shownQuestion = selected?.question ?? pending
+  const selected = conversations.find((conversation) => conversation.id === selectedId)
+  const turns = selected?.turns ?? []
+  const pendingHere = pending !== null && pending.conversationId === (selected?.id ?? null)
+  const full = turns.length >= MAX_TURNS
+  const title = selected ? conversationTitle(selected) : (pendingHere ? pending.question : null)
+  const sourcesIndex = sourcesTurn ?? turns.length - 1
+  const latestSources = turns[sourcesIndex]?.result.sources
+  const shownSources = latestSources && latestSources.length > 0 ? latestSources : null
 
   function closePanels() {
     setSidebarOpen(false)
     setSourcesOpen(false)
   }
 
-  useEffect(() => saveHistory(entries), [entries])
-  useEffect(() => onHistoryChange(() => setEntries(loadHistory())), [])
+  useEffect(() => saveConversations(conversations), [conversations])
+  useEffect(() => onConversationsChange(() => setConversations(loadConversations())), [])
+
+  // Keep the newest question or answer in view
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' })
+  }, [turns.length, pendingHere])
 
   useEffect(() => {
     function handleWidthChange() {
@@ -78,24 +112,31 @@ function App() {
 
   function handleSelect(id: number | null) {
     setSelectedId(id)
+    setSourcesTurn(null)
     setError(null)
     if (!wideScreen.matches) closePanels()
     if (id === null) inputRef.current?.focus()
   }
 
+  function showSources(index: number) {
+    setSourcesTurn(index)
+    setSourcesOpen(true)
+  }
+
   async function handleAsk() {
     const question = draft.trim()
-    setPending(question)
-    setSelectedId(null)
+    const conversation = selected && !full ? selected : null
+    const conversationId = conversation?.id ?? newConversationId()
+    setPending({ conversationId: conversation?.id ?? null, question })
     setDraft('')
     setError(null)
 
     try {
-      const result = await askQuestion(question)
-      const id = Date.now()
-      setEntries((current) => addEntry(current, { id, question, result }))
-      // Stay put if they opened another question while waiting
-      setSelectedId((current) => current ?? id)
+      const result = await sendMessage(conversation?.turns ?? [], question)
+      setConversations((current) => addTurn(current, conversationId, { question, result }))
+      setSourcesTurn(null) // show the new answer's sources
+      // A new chat opens when answered, unless they've opened another chat meanwhile
+      setSelectedId((current) => current ?? conversationId)
     } catch (err) {
       setError(getErrorMessage(err))
       // Give the question back, unless they've started typing a new one
@@ -108,7 +149,11 @@ function App() {
   return (
     <div className="app">
       {sidebarOpen && (
-        <Sidebar entries={entries} selectedId={selected?.id ?? null} onSelect={handleSelect} />
+        <Sidebar
+          conversations={conversations}
+          selectedId={selected?.id ?? null}
+          onSelect={handleSelect}
+        />
       )}
 
       <main className="main">
@@ -116,15 +161,15 @@ function App() {
           <button
             type="button"
             className="icon-button"
-            aria-label="Question history"
-            title="Question history"
+            aria-label="Chat history"
+            title="Chat history"
             aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(!sidebarOpen)}
           >
             <Icon name="sidebar" />
           </button>
-          <h1 title={shownQuestion ?? undefined}>{shownQuestion ?? 'New question'}</h1>
-          {selected && (
+          <h1 title={title ?? undefined}>{title ?? 'New chat'}</h1>
+          {shownSources && (
             <button
               type="button"
               className="text-button"
@@ -137,23 +182,43 @@ function App() {
           <ThemeToggle />
         </header>
 
-        {/* The key resets the scroll position when the question changes */}
+        {/* The key resets the scroll position when the chat changes */}
         <div className="content" key={selected?.id ?? 'new'}>
-          {shownQuestion ? (
+          {turns.length > 0 || pendingHere ? (
             <div className="column">
-              <p className="question">{shownQuestion}</p>
-              {selected ? (
-                <div className="answer">
-                  <Markdown>{nameSections(selected.result.answer)}</Markdown>
-                </div>
-              ) : (
-                <p role="status">Searching IRS publications…</p>
+              {turns.map((turn, index) => (
+                <section className="turn" key={index} aria-label={`Question ${index + 1}`}>
+                  <p className="question">{turn.question}</p>
+                  <div className="answer">
+                    <Markdown>{nameSections(turn.result.answer)}</Markdown>
+                  </div>
+                  {turn.result.sources.length > 0 && (
+                    <button
+                      type="button"
+                      className={
+                        sourcesOpen && index === sourcesIndex
+                          ? 'text-button turn-sources current'
+                          : 'text-button turn-sources'
+                      }
+                      onClick={() => showSources(index)}
+                    >
+                      Sources for this answer ({turn.result.sources.length})
+                    </button>
+                  )}
+                </section>
+              ))}
+              {pendingHere && (
+                <section className="turn" aria-label="New question">
+                  <p className="question">{pending.question}</p>
+                  <p role="status">Searching IRS publications…</p>
+                </section>
               )}
+              <div ref={endRef} />
             </div>
           ) : (
             <div className="start">
               <h2>What's your tax question?</h2>
-              <p>Answers come from IRS publications.</p>
+              <p>Answers come from IRS publications. Ask follow-up questions in the same chat.</p>
               {EXAMPLE_QUESTIONS.map((example) => (
                 <button
                   key={example}
@@ -172,15 +237,26 @@ function App() {
 
         <div className="column">
           {error && <p className="error" role="alert">{error}</p>}
-          <Composer
-            value={draft}
-            minLength={MIN_LENGTH}
-            maxLength={MAX_LENGTH}
-            busy={pending !== null}
-            inputRef={inputRef}
-            onChange={setDraft}
-            onSubmit={handleAsk}
-          />
+          {full ? (
+            <div className="chat-full" role="status">
+              <p>This chat has reached its limit of {MAX_TURNS} questions.</p>
+              <button type="button" className="start-new-chat" onClick={() => handleSelect(null)}>
+                <Icon name="plus" />
+                Start a new chat
+              </button>
+            </div>
+          ) : (
+            <Composer
+              value={draft}
+              minLength={MIN_LENGTH}
+              maxLength={MAX_LENGTH}
+              busy={pending !== null}
+              placeholder={turns.length > 0 ? 'Ask a follow-up question' : 'Ask about US federal income tax'}
+              inputRef={inputRef}
+              onChange={setDraft}
+              onSubmit={handleAsk}
+            />
+          )}
           <p className="disclaimer">
             General information, not tax advice. AI answers can be wrong, so check{' '}
             <a href="https://www.irs.gov/forms-instructions">the IRS publications</a>.
@@ -188,11 +264,15 @@ function App() {
         </div>
       </main>
 
-      {selected && sourcesOpen && (
-        <SourcesPanel key={selected.id} sources={selected.result.sources} />
+      {shownSources && sourcesOpen && (
+        <SourcesPanel
+          key={`${selected?.id}-${sourcesIndex}`}
+          sources={shownSources}
+          label={turns.length > 1 ? `Answer ${sourcesIndex + 1} of ${turns.length}` : undefined}
+        />
       )}
 
-      {(sidebarOpen || (selected && sourcesOpen)) && (
+      {(sidebarOpen || (shownSources && sourcesOpen)) && (
         <button
           type="button"
           className="backdrop"

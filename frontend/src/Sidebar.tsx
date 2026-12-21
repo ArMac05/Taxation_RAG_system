@@ -1,35 +1,38 @@
-import type { HistoryEntry } from './history'
+import { conversationTitle, type Conversation } from './history'
 import { Icon } from './Icon'
 
 interface SidebarProps {
-  entries: HistoryEntry[]
+  conversations: Conversation[]
   selectedId: number | null
   onSelect: (id: number | null) => void
 }
 
-export function Sidebar({ entries, selectedId, onSelect }: SidebarProps) {
+export function Sidebar({ conversations, selectedId, onSelect }: SidebarProps) {
   return (
-    <nav className="sidebar" aria-label="Question history">
+    <nav className="sidebar" aria-label="Chat history">
       <button type="button" className="new-question" onClick={() => onSelect(null)}>
         <Icon name="plus" />
-        New question
+        New chat
       </button>
 
       <h2>Recent</h2>
-      {entries.length === 0 && <p>Your questions will appear here.</p>}
+      {conversations.length === 0 && <p>Your chats will appear here.</p>}
       <ul>
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <button
-              type="button"
-              title={entry.question}
-              aria-current={entry.id === selectedId ? 'true' : undefined}
-              onClick={() => onSelect(entry.id)}
-            >
-              {entry.question}
-            </button>
-          </li>
-        ))}
+        {conversations.map((conversation) => {
+          const title = conversationTitle(conversation)
+          return (
+            <li key={conversation.id}>
+              <button
+                type="button"
+                title={title}
+                aria-current={conversation.id === selectedId ? 'true' : undefined}
+                onClick={() => onSelect(conversation.id)}
+              >
+                {title}
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </nav>
   )
