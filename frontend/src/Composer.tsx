@@ -6,6 +6,7 @@ interface ComposerProps {
   minLength: number
   maxLength: number
   busy: boolean
+  placeholder: string
   inputRef: RefObject<HTMLTextAreaElement | null>
   onChange: (value: string) => void
   onSubmit: () => void
@@ -16,6 +17,7 @@ export function Composer({
   minLength,
   maxLength,
   busy,
+  placeholder,
   inputRef,
   onChange,
   onSubmit,
@@ -43,7 +45,7 @@ export function Composer({
         rows={2}
         maxLength={maxLength}
         aria-label="Your question"
-        placeholder="Ask about US federal income tax"
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
