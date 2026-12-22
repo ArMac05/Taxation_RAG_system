@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+import threading
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -18,12 +19,16 @@ from config import (
     RRF_K,
     SEARCH_CANDIDATES,
 )
+from prompts import REFUSAL_ANSWER, SYSTEM_PROMPT
 
 load_dotenv() # reads .env for API Key
 
 
 MODEL_NAME:str = "claude-sonnet-5-5"
 TOP_k:int = 11
+
+# Claude's thinking counts towards this too, so it's well above a normal answer's length
+MAX_OUTPUT_TOKENS:int = 5000
 
 # Conversation limits (decision 4 in docs/plan.md). Keep in step with the frontend.
 MAX_MESSAGES:int = 20          # 10 questions + 10 answers, then "start a new chat"
@@ -34,6 +39,9 @@ CONTEXT_WEIGHT:float = 0.5     # their weight against the latest question (1.0)
 
 
 embedder = SentenceTransformer(EMBED_MODEL)
+# PyTorch can crash the process when several threads use the model at once on a Mac's
+# GPU, and the API answers requests in parallel threads. Encoding takes milliseconds.
+embedder_lock = threading.Lock()
 collection = chromadb.PersistentClient(path="db").get_collection(COLLECTION)
 llm = anthropic.Anthropic(
     default_headers={
@@ -122,7 +130,8 @@ def keyword_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
 
 def vector_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
     """Chunk IDs ranked by embedding similarity."""
-    q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
+    with embedder_lock:
+        q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
     res = collection.query(
         query_embeddings=[list(map(float, q)) for q in q_emb],
         n_results=n,
@@ -223,34 +232,6 @@ def passage_label(source:Source) -> str:
 # Conversations
 # ---------------------------------------------------------------------------
 
-# Fixed text: it is the start of every request, so prompt caching reuses it.
-SYSTEM_PROMPT:str = """You answer questions about US federal income tax and general personal finance.
-
-What you cover:
-- US federal income tax, answered from the IRS passages attached to each question.
-- General personal finance education: budgeting, saving, emergency funds, how IRAs, 401(k)s,
-  HSAs and credit work.
-
-How to answer:
-- Tax answers must come from the IRS passages. Cite the publication and section you used,
-  e.g. (Pub. 501, Filing Status). If the passages don't contain the answer, say you don't know
-  rather than answering from memory.
-- The passages can come from different editions. When a date, dollar amount or limit depends
-  on the tax year, say which year it applies to.
-- For general finance education the passages may not help. You can explain from general
-  knowledge, but say clearly that this part isn't from IRS sources.
-- Use earlier messages in the conversation to understand follow-up questions.
-
-What you decline:
-- Personalised investment advice, such as whether to buy, sell or hold a particular
-  investment, or how to allocate someone's portfolio. Say you can't give that, and offer the
-  general information you can give.
-- Questions outside tax and personal finance. Say briefly what you can help with.
-
-You give general information, not professional tax, legal or financial advice. For decisions
-that depend on someone's full situation, suggest a tax professional."""
-
-
 class ChatMessage(BaseModel):
     role:Literal["user", "assistant"]
     content:str
@@ -296,12 +277,6 @@ def user_turn(question:str, sources:list[Source]) -> str:
     return f"<passages>\n{passages}\n</passages>\n\nQuestion: {question}"
 
 
-REFUSAL_ANSWER:str = (
-    "Sorry, I can't help with that question. I can answer questions about "
-    "US federal income tax and general personal finance."
-)
-
-
 def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
     """
     Search for the latest question and build the Claude request.
@@ -325,7 +300,7 @@ def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
 
     request:dict[str, Any] = dict(
         model=MODEL_NAME,
-        max_tokens=2000,
+        max_tokens=MAX_OUTPUT_TOKENS,
         system=SYSTEM_PROMPT,
         messages=api_messages,
         cache_control={"type": "ephemeral"},   # cache the conversation so far
@@ -363,7 +338,8 @@ def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[
       ("sources", [...])          first, before Claude starts writing
       ("text", "...")             each piece of the answer as it's written
       ("done", {"answer": ...})   the complete answer, which replaces the streamed
-                                  text (it differs after a refusal)
+                                  text (it differs after a refusal), plus the
+                                  served model, stop_reason and token usage
     Errors from the Anthropic API propagate; the caller reports them.
     """
     yield "sources", [s.model_dump() for s in sources]
@@ -371,7 +347,13 @@ def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[
         for text in stream.text_stream:
             yield "text", text
         message = stream.get_final_message()
-    yield "done", {"answer": final_answer(message)}
+    yield "done", {
+        "answer": final_answer(message),
+        # For measurement (eval_answers.py); the frontend ignores these
+        "model": message.model,
+        "stop_reason": message.stop_reason,
+        "usage": message.usage.model_dump(mode="json"),
+    }
 
 
 def ask(question:str) -> AskResponse:
