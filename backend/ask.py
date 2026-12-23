@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 import re
 import sqlite3
@@ -18,15 +20,24 @@ from config import (
     QUERY_PREFIX,
     RRF_K,
     SEARCH_CANDIDATES,
+    MODEL_NAME
 )
-from prompts import REFUSAL_ANSWER, SYSTEM_PROMPT
+from prompts import REFUSAL_ANSWER, SEARCH_QUERY_PROMPT, SYSTEM_PROMPT
 
 load_dotenv() # reads .env for API Key
 
+TOP_k:int = 15
 
-MODEL_NAME:str = "claude-sonnet-5-5"
-TOP_k:int = 11
+# Writes search queries from the user's question (see write_search_queries)
+QUERY_MODEL:str = "claude-haiku-5-5"
+QUERY_TIMEOUT_S:float = 6.0    # then search with the user's own words only
+MAX_QUERIES:int = 4
 
+log = logging.getLogger("ask")
+
+# How much Claude thinks before answering: low, medium or high. Lower starts sooner.
+# Set in the environment only to compare levels with eval_answers.py.
+ANSWER_EFFORT:str = os.getenv("ANSWER_EFFORT", "high")
 # Claude's thinking counts towards this too, so it's well above a normal answer's length
 MAX_OUTPUT_TOKENS:int = 5000
 
@@ -251,20 +262,63 @@ def search_text(messages:list[ChatMessage]) -> tuple[str, str | None]:
     return latest, (" ".join(earlier + [latest]) if earlier else None)
 
 
+def write_search_queries(messages:list[ChatMessage]) -> list[str]:
+    """
+    Search queries for the latest question, written by a small model. People ask "what if
+    I'm 66?"; the publications say "enhanced deduction for seniors". No search setting
+    bridges that gap, but a rewritten query does.
+    Returns [] if the question needs no search or the call fails: search then uses only
+    the user's own words.
+    """
+    questions:list[str] = [m.content for m in messages if m.role == "user"][-1 - CONTEXT_QUESTIONS:]
+    numbered:str = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
+    try:
+        msg = llm.with_options(timeout=QUERY_TIMEOUT_S, max_retries=0).messages.create(
+            model=QUERY_MODEL,
+            max_tokens=2000,
+            system=SEARCH_QUERY_PROMPT,
+            messages=[{"role": "user", "content": f"<questions>\n{numbered}\n</questions>"}],
+            output_config={
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": {
+                    "type": "object",
+                    "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["queries"],
+                    "additionalProperties": False,
+                }},
+            },
+        )
+        text:str = next(b.text for b in msg.content if b.type == "text")
+        queries = [q.strip()[:200] for q in json.loads(text)["queries"] if q.strip()]
+        return list(dict.fromkeys(queries))[:MAX_QUERIES]
+    except (anthropic.APIError, StopIteration, ValueError, KeyError, TypeError) as exc:
+        log.warning("Search queries not written (%s); using the question as asked", type(exc).__name__)
+        return []
+
+
 def retrieve_for_conversation(messages:list[ChatMessage]) -> list[dict[str, str]]:
     """
-    Search for the latest question. In a follow-up ("what about married couples?"),
-    also search with the earlier questions included and merge the two rankings,
-    with the latest question weighted higher so a change of topic still wins.
+    Search for the latest question in several ways and merge the rankings:
+      - the user's own words, and for a follow-up also with the earlier questions
+        included (weighted lower, so a change of topic still wins)
+      - queries written by a small model in the publications' wording
     """
     latest, with_context = search_text(messages)
-    if with_context is None:
-        return retrieve_chunks(latest)
-    ids = reciprocal_rank_fusion(
-        [rank_ids(latest, SEARCH_CANDIDATES), rank_ids(with_context, SEARCH_CANDIDATES)],
-        weights=[1.0, CONTEXT_WEIGHT],
-    )[:TOP_k]
-    return load_chunks(ids)
+    own_words = rank_ids(latest, SEARCH_CANDIDATES)
+    if with_context is not None:
+        own_words = reciprocal_rank_fusion(
+            [own_words, rank_ids(with_context, SEARCH_CANDIDATES)],
+            weights=[1.0, CONTEXT_WEIGHT],
+        )
+    written = [rank_ids(q, SEARCH_CANDIDATES) for q in write_search_queries(messages)]
+    if not written:
+        return load_chunks(own_words[:TOP_k])
+    # Together the written queries count as much as the user's own words. With full
+    # weight each, they pushed out good results the user's words had found.
+    return load_chunks(reciprocal_rank_fusion(
+        [own_words] + written,
+        weights=[1.0] + [1.0 / len(written)] * len(written),
+    )[:TOP_k])
 
 
 def user_turn(question:str, sources:list[Source]) -> str:
@@ -302,6 +356,7 @@ def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
         model=MODEL_NAME,
         max_tokens=MAX_OUTPUT_TOKENS,
         system=SYSTEM_PROMPT,
+        output_config={"effort": ANSWER_EFFORT},
         messages=api_messages,
         cache_control={"type": "ephemeral"},   # cache the conversation so far
         # If a safety classifier declines, retry on Anthropic's recommended fallback model
@@ -353,7 +408,7 @@ def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[
         "model": message.model,
         "stop_reason": message.stop_reason,
         "usage": message.usage.model_dump(mode="json"),
-    }
+    }   
 
 
 def ask(question:str) -> AskResponse:

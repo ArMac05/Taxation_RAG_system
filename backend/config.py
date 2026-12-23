@@ -25,3 +25,4 @@ KEYWORD_DB:str = "db/keyword.sqlite"
 SEARCH_CANDIDATES:int = 30       # results taken from each search before merging
 RRF_K:int = 60                   # standard RRF constant; higher flattens rank differences
 KEYWORD_WEIGHT:float = 0.2       # keyword search's weight in the merge (vector search = 1.0); tuned on eval.json + exact-term questions
+MODEL_NAME:str = "claude-sonnet-5-5"    # anthropic model for API calls
