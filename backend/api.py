@@ -107,6 +107,7 @@ def chat_endpoint(req:ChatRequest) -> AskResponse:
     try:
         return chat(req.messages)
     except anthropic.APIError as exc:
+        log.error("Claude request failed. %s: %s", type(exc).__name__, exc)
         raise HTTPException(status_code=502, detail="LLM request failed") from exc
 
 
@@ -153,4 +154,5 @@ def ask_endpoint(req:AskRequest) -> AskResponse:
     try:
         return ask(req.question)
     except anthropic.APIError as exc:
+        log.error("Claude request failed. %s: %s", type(exc).__name__, exc)
         raise HTTPException(status_code=502, detail="LLM request failed") from exc

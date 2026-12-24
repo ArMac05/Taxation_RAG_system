@@ -249,7 +249,8 @@ def write_search_queries(messages:list[ChatMessage]) -> list[str]:
         queries = [q.strip()[:200] for q in json.loads(text)["queries"] if q.strip()]
         return list(dict.fromkeys(queries))[:MAX_QUERIES]
     except (anthropic.APIError, StopIteration, ValueError, KeyError, TypeError) as exc:
-        log.warning("Search queries not written (%s); using the question as asked", type(exc).__name__)
+        # Say why: the fallback hides the failure, so this line is the only sign of it
+        log.warning("Search queries not written; using the question as asked. %s: %s", type(exc).__name__, exc)
         return []
 
 
