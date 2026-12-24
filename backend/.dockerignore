@@ -7,3 +7,4 @@ __pycache__/
 results_*.json
 tests/
 .pytest_cache/
+data/excluded/

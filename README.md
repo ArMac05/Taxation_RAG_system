@@ -3,7 +3,7 @@
 A chat assistant for US federal income tax and general personal finance questions. Answers come from IRS publications: each question is searched against 38 IRS publications, and Claude answers from the passages it finds, citing the publication and section.
 
 - **Backend** (`backend/`): FastAPI, ChromaDB (vector search) and SQLite FTS5 (keyword search), with Claude through the Anthropic API.
-- **Frontend** (`frontend/`): React, TypeScript and Vite.
+- **Frontend** (`frontend/`): React, TypeScript and Vite. Chats are saved in the visitor's browser, not on the server.
 
 See [docs/plan.md](docs/plan.md) for the design, decisions and progress.
 
@@ -76,6 +76,42 @@ cp .env.example .env.local
 
 `.env.local` sets `VITE_API_URL=http://localhost:8000`, the backend's address.
 
+### 5. Test tools (optional)
+
+The frontend's test tools come with `npm install`. For the backend:
+
+```bash
+cd backend
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+## Tests
+
+These are free: they never call Claude, and need no API key, EPUBs or database.
+
+```bash
+cd backend
+.venv/bin/python -m pytest tests
+```
+
+```bash
+cd frontend
+npm test
+```
+
+GitHub runs both, plus the linter and the frontend build, on every pull request and after every merge into `main` ([tests.yml](.github/workflows/tests.yml)).
+
+The backend tests replace Claude, the embedding model and the vector database with fakes ([tests/fakes.py](backend/tests/fakes.py)). They check that the parts work together, not that the answers are good. That's what the answer evaluation is for:
+
+### Answer evaluation (costs money)
+
+```bash
+cd backend
+.venv/bin/python eval_answers.py --variant v5
+```
+
+This asks the real app 27 questions and has a second Claude model grade the answers, for about **$1 a run**. `--self-test` and `--summary` are free. Use a new variant name each time (`v5`, `v6`, ...), and see [step 7 of the plan](docs/plan.md) before the first run: it has to be approved with `--approve-harness`.
+
 ## Other commands
 
 Run these from `backend/`.
@@ -83,7 +119,7 @@ Run these from `backend/`.
 | Command | What it does |
 |---|---|
 | `.venv/bin/python eval.py` | Checks search quality against `eval.json` (hybrid search). Add `vector` or `keyword` to test one search alone. Free: it doesn't call Claude. |
-| `.venv/bin/python ask.py` | Asks single questions from the terminal. |
+| `.venv/bin/python ask.py` | Asks single questions from the terminal. Calls Claude. |
 | `.venv/bin/python find_section.py <phrase>` | Shows which publication, file and section contain a phrase. |
 
 Run these from `frontend/`.
@@ -101,6 +137,17 @@ Run these from `frontend/`.
 | `POST /chat` | The same, as one JSON response. |
 | `POST /ask` | Answers a single question. |
 | `GET /health` | Returns `{"status": "ok"}`. |
+
+## Common problems
+
+| What you see | Likely cause |
+|---|---|
+| "The AI service couldn't answer just now" or "The answer was interrupted" | Claude couldn't be reached. The backend's terminal shows the real reason, such as `Your credit balance is too low`. |
+| "Can't reach the server" | The backend isn't running, or `ALLOWED_ORIGINS` doesn't include the frontend's address. |
+| `Search queries not written` in the backend's terminal | The small model that rewrites questions failed, and the reason follows. Search still works, using the question as asked. |
+| The backend hangs while starting | It may be waiting to check for a newer embedding model. Start it with `HF_HUB_OFFLINE=1` in front of the command. |
+
+## Limits
 
 Requests are limited to 10 a minute and 100 a day per IP address, and a conversation to 10 questions.
 
