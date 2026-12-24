@@ -119,6 +119,110 @@ a:focus-visible {
   outline-offset: -2px;
 }
 
+/* Rename and delete show when pointing at a chat, using the keyboard, or it's open */
+
+.chat-row {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.chat-row:hover,
+.chat-row:has([aria-current]) {
+  background: var(--hover);
+}
+
+.sidebar .chat-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar .chat-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+}
+
+.sidebar .chat-action:hover:not(:disabled) {
+  color: var(--text-h);
+}
+
+.sidebar .chat-action:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.chat-row .chat-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) {
+  .chat-row:not(:hover, :focus-within, :has([aria-current])) .chat-action {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.chat-rename {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-rename input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 14px;
+}
+
+.chat-confirm {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.sidebar .chat-confirm p {
+  padding: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.chat-confirm div {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sidebar .chat-confirm button {
+  width: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+}
+
+.sidebar .chat-confirm button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sidebar .chat-confirm .chat-delete {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
 .sidebar .new-question {
   display: flex;
   align-items: center;
@@ -336,10 +440,28 @@ a:focus-visible {
 
 /* Conversation */
 
+.copy-button,
+.turn-sources {
+  vertical-align: middle;
+}
+
 .turn + .turn {
   margin-top: 32px;
   padding-top: 24px;
   border-top: 1px solid var(--border);
+}
+
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.copy-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 .turn-sources {

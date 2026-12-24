@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { ApiError, StreamError, streamMessage, type Source } from './api'
 import { Composer } from './Composer'
+import { CopyButton } from './CopyButton'
 import {
   addTurn,
   conversationTitle,
+  deleteConversation,
+  forgetOldEntry,
   loadConversations,
   MAX_TURNS,
   onConversationsChange,
+  renameConversation,
   saveConversations,
 } from './history'
 import { Icon } from './Icon'
@@ -128,6 +132,15 @@ function App() {
     if (id === null) inputRef.current?.focus()
   }
 
+  function handleDelete(id: number) {
+    setConversations((current) => deleteConversation(current, id))
+    forgetOldEntry(id)
+    if (id !== selectedId) return
+    setSelectedId(null)
+    setSourcesTurn(null)
+    setError(null)
+  }
+
   function showSources(index: number) {
     setSourcesTurn(index)
     setSourcesOpen(true)
@@ -167,7 +180,12 @@ function App() {
         <Sidebar
           conversations={conversations}
           selectedId={selected?.id ?? null}
+          busyId={pending?.conversationId ?? null}
           onSelect={handleSelect}
+          onRename={(id, title) =>
+            setConversations((current) => renameConversation(current, id, title))
+          }
+          onDelete={handleDelete}
         />
       )}
 
@@ -207,6 +225,7 @@ function App() {
                   <div className="answer">
                     <Markdown>{nameSections(turn.result.answer)}</Markdown>
                   </div>
+                  <CopyButton />
                   {turn.result.sources.length > 0 && (
                     <button
                       type="button"
