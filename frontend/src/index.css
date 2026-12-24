@@ -9,6 +9,8 @@
   --accent: #0b7d4b;
   --on-accent: #ffffff;
   --shimmer: #10c46c;
+  --danger: #c62828;
+  --on-danger: #ffffff;
 
   font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color-scheme: light;
@@ -27,6 +29,8 @@
   --accent: #34d17f;
   --on-accent: #05230f;
   --shimmer: #e3ffef;
+  --danger: #ff8a80;
+  --on-danger: #3b0a07;
 
   color-scheme: dark;
 }

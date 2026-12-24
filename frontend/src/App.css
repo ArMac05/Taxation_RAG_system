@@ -15,9 +15,15 @@
 }
 
 .content {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+}
+
+.content > * {
+  flex: none;
 }
 
 .column {
@@ -27,8 +33,21 @@
   padding: 0 20px;
 }
 
-.content .column {
+.thread {
   padding-block: 24px;
+}
+
+/* Keyboard users: don't let the message box cover the button they moved to */
+.thread :is(a, button) {
+  scroll-margin-bottom: 200px;
+}
+
+/* The message box: at the bottom of the window, with the chat scrolling behind it */
+.footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  background: var(--bg);
 }
 
 .sidebar,
@@ -117,6 +136,110 @@ a:focus-visible {
 
 .sidebar button:focus-visible {
   outline-offset: -2px;
+}
+
+/* Rename and delete show when pointing at a chat, using the keyboard, or it's open */
+
+.chat-row {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.chat-row:hover,
+.chat-row:has([aria-current]) {
+  background: var(--hover);
+}
+
+.sidebar .chat-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar .chat-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+}
+
+.sidebar .chat-action:hover:not(:disabled) {
+  color: var(--text-h);
+}
+
+.sidebar .chat-action:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.chat-row .chat-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) {
+  .chat-row:not(:hover, :focus-within, :has([aria-current])) .chat-action {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.chat-rename {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-rename input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 14px;
+}
+
+.chat-confirm {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.sidebar .chat-confirm p {
+  padding: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.chat-confirm div {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sidebar .chat-confirm button {
+  width: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+}
+
+.sidebar .chat-confirm button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sidebar .chat-confirm .chat-delete {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
 }
 
 .sidebar .new-question {
@@ -228,15 +351,18 @@ a:focus-visible {
 
 /* Question box */
 
+/* One line of text has the send button beside it. With more (data-tall, set in
+   Composer.tsx), the text goes on top and the button in its own row below. */
 .composer {
   position: relative;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
+}
+
+.composer[data-tall] {
+  flex-direction: column;
 }
 
 .composer:focus-within,
@@ -283,8 +409,9 @@ a:focus-visible {
 .composer textarea {
   flex: 1;
   min-width: 0;
-  max-height: 160px;
-  padding: 4px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 11px;
   border: 0;
   outline: 0;
   font: inherit;
@@ -292,6 +419,13 @@ a:focus-visible {
   background: transparent;
   resize: none;
   field-sizing: content; /* grows with the text where supported */
+}
+
+.composer[data-tall] textarea {
+  flex: none;
+  max-height: calc(6lh + 4px); /* whole lines, so none is cut in half at the end */
+  padding-bottom: 4px;
+  border-radius: 11px 11px 0 0;
 }
 
 .composer textarea::placeholder {
@@ -302,8 +436,10 @@ a:focus-visible {
   display: grid;
   flex: none;
   place-items: center;
+  align-self: flex-end;
   width: 36px;
   height: 36px;
+  margin: 8px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -334,12 +470,63 @@ a:focus-visible {
   color: var(--accent);
 }
 
+/* Tables in answers */
+
+.table-scroll {
+  margin: 12px 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.answer table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.answer th,
+.answer td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.answer th {
+  background: var(--panel);
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.answer tr:last-child td {
+  border-bottom: 0;
+}
+
 /* Conversation */
+
+.copy-button,
+.turn-sources {
+  vertical-align: middle;
+}
 
 .turn + .turn {
   margin-top: 32px;
   padding-top: 24px;
   border-top: 1px solid var(--border);
+}
+
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.copy-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 .turn-sources {
