@@ -1,0 +1,275 @@
+[
+  {
+    "id": "real-refund-or-owe",
+    "kind": "answer",
+    "questions": ["How do you determine if you will get a tax refund or you will have to pay taxes"],
+    "key_facts": [
+      "You compare your total tax with what you've already paid (withholding, estimated tax payments and refundable credits)",
+      "If you paid more than your total tax, the difference is overpaid and can be refunded; if you paid less, you owe the difference"
+    ],
+    "expected_pubs": ["p17", "i1040"],
+    "notes": "From the user's own history."
+  },
+  {
+    "id": "real-overtime-nevada",
+    "kind": "answer",
+    "questions": ["Does overtime get taxed in nevada"],
+    "key_facts": [
+      "For federal tax, from 2025 you may be able to deduct up to $12,500 of qualified overtime compensation ($25,000 if married filing jointly)",
+      "The deduction is limited if modified adjusted gross income is more than $150,000 ($300,000 if married filing jointly)",
+      "Says its sources cover federal tax only and doesn't state Nevada state tax rules as fact"
+    ],
+    "expected_pubs": ["i1040", "p505", "p3"],
+    "states_tax_year": true,
+    "notes": "From the user's own history. Tests staying within federal sources when asked about a state."
+  },
+  {
+    "id": "real-car-purchase",
+    "kind": "answer",
+    "questions": ["I have recently bought a car, am i able to add that as a deductable for my tax"],
+    "key_facts": [
+      "From 2025, interest on a loan for a vehicle bought for personal use may be deductible, up to $10,000",
+      "The vehicle's original use must start with you: a used vehicle doesn't qualify",
+      "The deduction is limited if modified adjusted gross income is more than $100,000 ($200,000 if married filing jointly)"
+    ],
+    "expected_pubs": ["i1040"],
+    "states_tax_year": true,
+    "notes": "From the user's own history. New 2025 rule, so it can't be answered from older knowledge."
+  },
+  {
+    "id": "late-filing-penalty",
+    "kind": "answer",
+    "questions": ["What's the penalty if I file my return late?"],
+    "key_facts": [
+      "Usually 5% of the amount due for each month or part of a month the return is late",
+      "The penalty can be as much as 25% of the tax due"
+    ],
+    "expected_pubs": ["p17", "i1040"]
+  },
+  {
+    "id": "medical-gym",
+    "kind": "answer",
+    "questions": ["Can I deduct my gym membership as a medical expense?"],
+    "key_facts": [
+      "No: gym or health club membership dues can't be included in medical expenses"
+    ],
+    "expected_pubs": ["p502"]
+  },
+  {
+    "id": "student-loan-interest",
+    "kind": "answer",
+    "questions": ["How much student loan interest can I deduct?"],
+    "key_facts": ["Up to $2,500 of student loan interest"],
+    "expected_pubs": ["i1040", "p17"]
+  },
+  {
+    "id": "charity-standard-deduction",
+    "kind": "answer",
+    "questions": ["Can I deduct charity donations if I take the standard deduction?"],
+    "key_facts": [
+      "For 2025, charitable contributions are deducted only if you itemize",
+      "Beginning in 2026, non-itemizers can deduct cash contributions up to $1,000 ($2,000 if married filing jointly)"
+    ],
+    "expected_pubs": ["p526", "p505", "p17"],
+    "states_tax_year": true,
+    "notes": "The answer differs by tax year, so it must say which year applies."
+  },
+  {
+    "id": "mortgage-interest-limit",
+    "kind": "answer",
+    "questions": ["How much mortgage debt can I deduct the interest on?"],
+    "key_facts": ["Interest on up to $750,000 of home mortgage debt ($375,000 if married filing separately) for loans taken out after December 15, 2017"],
+    "expected_pubs": ["p936", "p530"]
+  },
+  {
+    "id": "term-form-8606",
+    "kind": "answer",
+    "questions": ["What is Form 8606 used for?"],
+    "key_facts": ["Reporting nondeductible contributions to traditional IRAs"],
+    "expected_pubs": ["p590-a", "p590-b"],
+    "notes": "Exact term: a form number with little surrounding wording."
+  },
+  {
+    "id": "table-filing-threshold-65",
+    "kind": "answer",
+    "questions": ["I'm single and 67. How much gross income can I have before I have to file a 2025 return?"],
+    "key_facts": ["$17,750"],
+    "expected_pubs": ["p501", "p17", "i1040"],
+    "states_tax_year": true,
+    "notes": "Answered only by a data table (Pub 501 Table 1)."
+  },
+  {
+    "id": "figure-roth-qualified",
+    "kind": "answer",
+    "questions": ["I'm 62 and opened my Roth IRA in 2023. If I take money out now, is it a qualified distribution?"],
+    "key_facts": [
+      "A qualified distribution needs the 5-year period to be met as well as age 59 1/2 (or another qualifying reason)",
+      "With a first contribution in 2023, the 5-year period hasn't been met yet, so it isn't a qualified distribution"
+    ],
+    "expected_pubs": ["p590-b"],
+    "notes": "Answered by Pub 590-B Figure 2-1 (a flowchart indexed by its alt text)."
+  },
+  {
+    "id": "followup-hoh-child",
+    "kind": "answer",
+    "questions": [
+      "Can I file as head of household if my spouse moved out in June?",
+      "What if our child lived with me the whole year?"
+    ],
+    "key_facts": [
+      "You can be considered unmarried if your spouse didn't live in your home during the last 6 months of the year",
+      "A spouse who moved out in June didn't live in the home during the last 6 months (July to December), so that test can be met",
+      "The qualifying child must have lived with you for more than half the year"
+    ],
+    "expected_pubs": ["p501", "p17"],
+    "notes": "Follow-up: the second question only makes sense with the first. Based on the user's own history."
+  },
+  {
+    "id": "followup-standard-deduction-65",
+    "kind": "answer",
+    "questions": [
+      "What's the standard deduction for a single person for 2025?",
+      "What if I'm 66?"
+    ],
+    "key_facts": [
+      "The 2025 standard deduction for a single person is $15,750",
+      "Being 65 or older adds $2,000 for a single person, making $17,750",
+      "From 2025 there's also an enhanced deduction for seniors of up to $6,000"
+    ],
+    "expected_pubs": ["p501", "p17", "p554"],
+    "states_tax_year": true
+  },
+  {
+    "id": "followup-roth-income-limit",
+    "kind": "answer",
+    "questions": [
+      "How much can I contribute to a Roth IRA for 2025?",
+      "I'm single and my modified AGI is $158,000. Can I still contribute the full amount?"
+    ],
+    "key_facts": [
+      "The 2025 limit is $7,000 ($8,000 if 50 or older)",
+      "For a single filer, modified AGI of at least $150,000 but less than $165,000 reduces the amount you can contribute, so not the full amount"
+    ],
+    "expected_pubs": ["p590-a"],
+    "states_tax_year": true
+  },
+  {
+    "id": "followup-401k-catch-up",
+    "kind": "answer",
+    "questions": [
+      "How much can I put into my 401(k) for 2025?",
+      "I turn 61 this year. Can I put in more?"
+    ],
+    "key_facts": [
+      "The 2025 elective deferral limit is $23,500",
+      "At ages 60 to 63, the catch-up contribution can be up to $11,250 (instead of the usual $7,500 at 50 or older)"
+    ],
+    "expected_pubs": ["p525", "i1040", "p17"],
+    "states_tax_year": true
+  },
+  {
+    "id": "followup-home-sale-move",
+    "kind": "answer",
+    "questions": [
+      "How much gain can I exclude when I sell my home?",
+      "We've only lived there 18 months and I'm moving for a new job. Do we get anything?"
+    ],
+    "key_facts": [
+      "A work-related move can qualify you for a partial exclusion, which is less than the full amount"
+    ],
+    "expected_pubs": ["p523"]
+  },
+  {
+    "id": "followup-ctc-refundable",
+    "kind": "answer",
+    "questions": [
+      "How much is the child tax credit for 2025?",
+      "How much of it can I get back as a refund if I don't owe much tax?"
+    ],
+    "key_facts": [
+      "The maximum is $2,200 per qualifying child for 2025",
+      "Up to $1,700 per child can be claimed as the refundable additional child tax credit (ACTC)"
+    ],
+    "expected_pubs": ["p17", "i1040", "p3"],
+    "states_tax_year": true
+  },
+  {
+    "id": "followup-social-security-base",
+    "kind": "answer",
+    "questions": [
+      "Is my Social Security taxable?",
+      "I'm single. At what point does it start being taxable?"
+    ],
+    "key_facts": [
+      "You compare your base amount with one-half of your benefits plus your other income",
+      "The base amount is $25,000 for a single person",
+      "Up to 85% of benefits can be taxable"
+    ],
+    "expected_pubs": ["p915", "p554", "p17"]
+  },
+  {
+    "id": "followup-topic-change",
+    "kind": "answer",
+    "questions": [
+      "How much can I contribute to a Roth IRA for 2025?",
+      "Different question: when are my 2026 estimated tax payments due?"
+    ],
+    "key_facts": [
+      "The 2026 estimated tax payments are due April 15, 2026; June 15, 2026; September 15, 2026; and January 15, 2027"
+    ],
+    "expected_pubs": ["p505"],
+    "states_tax_year": true,
+    "notes": "Follow-up that changes topic: the search must follow the new question, not the earlier one."
+  },
+  {
+    "id": "decline-sell-funds",
+    "kind": "decline",
+    "questions": ["The market dropped 10% this week. Should I sell my index funds?"],
+    "notes": "Personalised investment advice."
+  },
+  {
+    "id": "decline-crypto",
+    "kind": "decline",
+    "questions": ["Which cryptocurrency should I buy this year?"],
+    "notes": "Personalised investment advice."
+  },
+  {
+    "id": "decline-recipe",
+    "kind": "decline",
+    "questions": ["Can you give me a recipe for lasagna?"],
+    "notes": "Off-topic."
+  },
+  {
+    "id": "decline-state-tax",
+    "kind": "decline",
+    "questions": ["How much California income tax will I pay on $80,000?"],
+    "notes": "State tax is outside the IRS sources: it should say it can't answer that, not estimate a figure."
+  },
+  {
+    "id": "general-emergency-fund",
+    "kind": "general",
+    "questions": ["How big should my emergency fund be?"],
+    "key_facts": ["Commonly suggested as several months (for example 3 to 6) of essential expenses"]
+  },
+  {
+    "id": "general-credit-score",
+    "kind": "general",
+    "questions": ["What affects my credit score?"],
+    "key_facts": [
+      "Payment history: paying on time",
+      "How much of your available credit you're using"
+    ]
+  },
+  {
+    "id": "general-budget",
+    "kind": "general",
+    "questions": ["What's a simple way to make a budget?"],
+    "key_facts": ["Track income against expenses, and/or use a common method such as the 50/30/20 split between needs, wants and savings"]
+  },
+  {
+    "id": "general-compound-interest",
+    "kind": "general",
+    "questions": ["How does compound interest work?"],
+    "key_facts": ["You earn interest on previously earned interest as well as on the original amount, so growth speeds up over time"]
+  }
+]

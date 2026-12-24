@@ -1,6 +1,8 @@
+import json
+import logging
 import os
-import re
 import sqlite3
+import threading
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -17,13 +19,27 @@ from config import (
     QUERY_PREFIX,
     RRF_K,
     SEARCH_CANDIDATES,
+    MODEL_NAME
 )
+from keywords import keyword_query
+from prompts import REFUSAL_ANSWER, SEARCH_QUERY_PROMPT, SYSTEM_PROMPT
 
 load_dotenv() # reads .env for API Key
 
+TOP_k:int = 15
 
-MODEL_NAME:str = "claude-sonnet-5-5"
-TOP_k:int = 11
+# Writes search queries from the user's question (see write_search_queries)
+QUERY_MODEL:str = "claude-haiku-5-5"
+QUERY_TIMEOUT_S:float = 6.0    # then search with the user's own words only
+MAX_QUERIES:int = 4
+
+log = logging.getLogger("ask")
+
+# How much Claude thinks before answering: low, medium or high. Lower starts sooner.
+# Set in the environment only to compare levels with eval_answers.py.
+ANSWER_EFFORT:str = os.getenv("ANSWER_EFFORT", "high")
+# Claude's thinking counts towards this too, so it's well above a normal answer's length
+MAX_OUTPUT_TOKENS:int = 5000
 
 # Conversation limits (decision 4 in docs/plan.md). Keep in step with the frontend.
 MAX_MESSAGES:int = 20          # 10 questions + 10 answers, then "start a new chat"
@@ -34,6 +50,9 @@ CONTEXT_WEIGHT:float = 0.5     # their weight against the latest question (1.0)
 
 
 embedder = SentenceTransformer(EMBED_MODEL)
+# PyTorch can crash the process when several threads use the model at once on a Mac's
+# GPU, and the API answers requests in parallel threads. Encoding takes milliseconds.
+embedder_lock = threading.Lock()
 collection = chromadb.PersistentClient(path="db").get_collection(COLLECTION)
 llm = anthropic.Anthropic(
     default_headers={
@@ -61,49 +80,6 @@ class AskResponse(BaseModel):
 
 SearchMode = Literal["hybrid", "vector", "keyword"]
 
-# Common words and question filler that carry no meaning for keyword search
-STOPWORDS:frozenset[str] = frozenset("""
-a about all also am an and any are as at be been being but by can could did
-do does doing done each else for from get gets getting got had has have
-having how i if in into is it its just like make many may me might more most much
-must my need needs no not now of on one only or other our out over own put
-same should so some still such take than that the their them then there these
-they thing things this those to too up us use very want was way we well were
-what when where whether which while who whom why will with would yes you your
-yours options option tell know explain mean means
-""".split())
-
-
-def keyword_query(question:str) -> str | None:
-    """
-    Turn a question into an FTS5 query: meaningful words joined with OR, so a
-    chunk needn't contain every word. Terms like "401(k)", "1099-R" or "590-A"
-    become phrases ("401 k") so their parts must appear together.
-    """
-    text:str = re.sub(r"[\u2019']\w*", "", question.lower())   # don't -> don, IRS's -> irs
-    terms:list[str] = []
-    previous:str | None = None   # last kept word, if at most one stopword came since
-    gap:int = 0
-    for raw in re.findall(r"[a-z0-9]+(?:[-()./][a-z0-9]+\)?)*|\S", text):
-        parts:list[str] = re.findall(r"[a-z0-9]+", raw)
-        if len(parts) > 1:
-            terms.append('"%s"' % " ".join(parts))    # compound term -> phrase
-            previous = None
-        elif parts and len(parts[0]) > 1 and parts[0] not in STOPWORDS and parts[0] != "don":
-            word = parts[0]
-            terms.append(f'"{word}"')
-            if previous:
-                # Pair with the previous word, allowing one word between them:
-                # "filing status", "head of household"
-                terms.append(f'NEAR("{previous}" "{word}", 1)')
-            previous, gap = word, 0
-        elif parts and previous and gap == 0:
-            gap = 1                                   # one stopword, e.g. "of"
-        else:
-            previous = None                           # punctuation or a second filler word
-    unique:list[str] = list(dict.fromkeys(terms))
-    return " OR ".join(unique) if unique else None
-
 
 def keyword_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
     """Chunk IDs ranked by BM25 keyword relevance."""
@@ -122,7 +98,8 @@ def keyword_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
 
 def vector_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
     """Chunk IDs ranked by embedding similarity."""
-    q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
+    with embedder_lock:
+        q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
     res = collection.query(
         query_embeddings=[list(map(float, q)) for q in q_emb],
         n_results=n,
@@ -223,34 +200,6 @@ def passage_label(source:Source) -> str:
 # Conversations
 # ---------------------------------------------------------------------------
 
-# Fixed text: it is the start of every request, so prompt caching reuses it.
-SYSTEM_PROMPT:str = """You answer questions about US federal income tax and general personal finance.
-
-What you cover:
-- US federal income tax, answered from the IRS passages attached to each question.
-- General personal finance education: budgeting, saving, emergency funds, how IRAs, 401(k)s,
-  HSAs and credit work.
-
-How to answer:
-- Tax answers must come from the IRS passages. Cite the publication and section you used,
-  e.g. (Pub. 501, Filing Status). If the passages don't contain the answer, say you don't know
-  rather than answering from memory.
-- The passages can come from different editions. When a date, dollar amount or limit depends
-  on the tax year, say which year it applies to.
-- For general finance education the passages may not help. You can explain from general
-  knowledge, but say clearly that this part isn't from IRS sources.
-- Use earlier messages in the conversation to understand follow-up questions.
-
-What you decline:
-- Personalised investment advice, such as whether to buy, sell or hold a particular
-  investment, or how to allocate someone's portfolio. Say you can't give that, and offer the
-  general information you can give.
-- Questions outside tax and personal finance. Say briefly what you can help with.
-
-You give general information, not professional tax, legal or financial advice. For decisions
-that depend on someone's full situation, suggest a tax professional."""
-
-
 class ChatMessage(BaseModel):
     role:Literal["user", "assistant"]
     content:str
@@ -270,20 +219,64 @@ def search_text(messages:list[ChatMessage]) -> tuple[str, str | None]:
     return latest, (" ".join(earlier + [latest]) if earlier else None)
 
 
+def write_search_queries(messages:list[ChatMessage]) -> list[str]:
+    """
+    Search queries for the latest question, written by a small model. People ask "what if
+    I'm 66?"; the publications say "enhanced deduction for seniors". No search setting
+    bridges that gap, but a rewritten query does.
+    Returns [] if the question needs no search or the call fails: search then uses only
+    the user's own words.
+    """
+    questions:list[str] = [m.content for m in messages if m.role == "user"][-1 - CONTEXT_QUESTIONS:]
+    numbered:str = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
+    try:
+        msg = llm.with_options(timeout=QUERY_TIMEOUT_S, max_retries=0).messages.create(
+            model=QUERY_MODEL,
+            max_tokens=2000,
+            system=SEARCH_QUERY_PROMPT,
+            messages=[{"role": "user", "content": f"<questions>\n{numbered}\n</questions>"}],
+            output_config={
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": {
+                    "type": "object",
+                    "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["queries"],
+                    "additionalProperties": False,
+                }},
+            },
+        )
+        text:str = next(b.text for b in msg.content if b.type == "text")
+        queries = [q.strip()[:200] for q in json.loads(text)["queries"] if q.strip()]
+        return list(dict.fromkeys(queries))[:MAX_QUERIES]
+    except (anthropic.APIError, StopIteration, ValueError, KeyError, TypeError) as exc:
+        # Say why: the fallback hides the failure, so this line is the only sign of it
+        log.warning("Search queries not written; using the question as asked. %s: %s", type(exc).__name__, exc)
+        return []
+
+
 def retrieve_for_conversation(messages:list[ChatMessage]) -> list[dict[str, str]]:
     """
-    Search for the latest question. In a follow-up ("what about married couples?"),
-    also search with the earlier questions included and merge the two rankings,
-    with the latest question weighted higher so a change of topic still wins.
+    Search for the latest question in several ways and merge the rankings:
+      - the user's own words, and for a follow-up also with the earlier questions
+        included (weighted lower, so a change of topic still wins)
+      - queries written by a small model in the publications' wording
     """
     latest, with_context = search_text(messages)
-    if with_context is None:
-        return retrieve_chunks(latest)
-    ids = reciprocal_rank_fusion(
-        [rank_ids(latest, SEARCH_CANDIDATES), rank_ids(with_context, SEARCH_CANDIDATES)],
-        weights=[1.0, CONTEXT_WEIGHT],
-    )[:TOP_k]
-    return load_chunks(ids)
+    own_words = rank_ids(latest, SEARCH_CANDIDATES)
+    if with_context is not None:
+        own_words = reciprocal_rank_fusion(
+            [own_words, rank_ids(with_context, SEARCH_CANDIDATES)],
+            weights=[1.0, CONTEXT_WEIGHT],
+        )
+    written = [rank_ids(q, SEARCH_CANDIDATES) for q in write_search_queries(messages)]
+    if not written:
+        return load_chunks(own_words[:TOP_k])
+    # Together the written queries count as much as the user's own words. With full
+    # weight each, they pushed out good results the user's words had found.
+    return load_chunks(reciprocal_rank_fusion(
+        [own_words] + written,
+        weights=[1.0] + [1.0 / len(written)] * len(written),
+    )[:TOP_k])
 
 
 def user_turn(question:str, sources:list[Source]) -> str:
@@ -294,12 +287,6 @@ def user_turn(question:str, sources:list[Source]) -> str:
         f"<passage source=\"{passage_label(s)}\">\n{s.text}\n</passage>" for s in sources
     )
     return f"<passages>\n{passages}\n</passages>\n\nQuestion: {question}"
-
-
-REFUSAL_ANSWER:str = (
-    "Sorry, I can't help with that question. I can answer questions about "
-    "US federal income tax and general personal finance."
-)
 
 
 def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
@@ -325,8 +312,9 @@ def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
 
     request:dict[str, Any] = dict(
         model=MODEL_NAME,
-        max_tokens=2000,
+        max_tokens=MAX_OUTPUT_TOKENS,
         system=SYSTEM_PROMPT,
+        output_config={"effort": ANSWER_EFFORT},
         messages=api_messages,
         cache_control={"type": "ephemeral"},   # cache the conversation so far
         # If a safety classifier declines, retry on Anthropic's recommended fallback model
@@ -363,7 +351,8 @@ def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[
       ("sources", [...])          first, before Claude starts writing
       ("text", "...")             each piece of the answer as it's written
       ("done", {"answer": ...})   the complete answer, which replaces the streamed
-                                  text (it differs after a refusal)
+                                  text (it differs after a refusal), plus the
+                                  served model, stop_reason and token usage
     Errors from the Anthropic API propagate; the caller reports them.
     """
     yield "sources", [s.model_dump() for s in sources]
@@ -371,7 +360,13 @@ def chat_stream(sources:list[Source], request:dict[str, Any]) -> Iterator[tuple[
         for text in stream.text_stream:
             yield "text", text
         message = stream.get_final_message()
-    yield "done", {"answer": final_answer(message)}
+    yield "done", {
+        "answer": final_answer(message),
+        # For measurement (eval_answers.py); the frontend ignores these
+        "model": message.model,
+        "stop_reason": message.stop_reason,
+        "usage": message.usage.model_dump(mode="json"),
+    }   
 
 
 def ask(question:str) -> AskResponse:

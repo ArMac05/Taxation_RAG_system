@@ -1,6 +1,6 @@
 # Project plan
 
-Last updated: 2026-12-20
+Last updated: 2026-12-22
 
 ## Product direction
 
@@ -21,14 +21,16 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 4. API and frontend use the new chunk metadata | **Done** (2026-12-20) |
 | 5. Conversations | **Done** (2026-12-20) |
 | 6. Streaming | **Done** (2026-12-20) |
-| 7. Evaluation of conversations and answers | Next |
+| 7. Evaluation of conversations and answers | **Done** (2026-12-22) |
+| 8. Better answers: prompt and search | **Built** (2026-12-22); one check left |
+| 9. Lower effort, for a faster start | **Paused:** no API credits |
 
 ## Path 1: system design
 
 The server stays stateless and does not store conversations. For each message it:
 
 1. Validates the conversation the browser sent, and applies the rate limit.
-2. Searches the publications (hybrid search) for the latest question, and again with the previous 2 questions included, then merges the two.
+2. Searches the publications (hybrid search) for the latest question, for that question with the previous 2 included, and for up to 4 queries a small model writes in the IRS's wording. The rankings are merged and the top 15 passages kept.
 3. Sends the conversation to Claude, with each question's passages attached to that question.
 4. Streams the reply back: the sources first, then the answer as it's written, then the complete answer.
 
@@ -37,12 +39,12 @@ The server stays stateless and does not store conversations. For each message it
 | # | Decision | Recommendation | Status |
 |---|---|---|---|
 | 1 | Where conversations are stored | In the browser. No database or sign-in until the filing path | **Agreed** (2026-12-20) |
-| 2 | Search for follow-ups and more sources | Search using the latest message plus the previous 2–3. Add more IRS publications. Later, if needed, let Claude write its own search query | **Done.** More publications, hybrid search and follow-up search (step 5) |
+| 2 | Search for follow-ups and more sources | Search using the latest message plus the previous 2–3. Add more IRS publications. Later, if needed, let Claude write its own search query | **Done.** More publications, hybrid search, follow-up search (step 5) and model-written queries (step 8) |
 | 3 | Where the passages go | Next to each user message, not in the system prompt, so the earlier conversation stays identical and prompt caching makes follow-ups cheap | **Done** (step 5) |
 | 4 | Limits | Length cap per message (500 characters, as now). **20 messages per conversation** (10 questions, 10 answers), then a "start a new chat" prompt. **Rate limit per IP: 10 messages a minute, 100 a day.** Monthly spending cap in the Anthropic Console. The server checks the conversation it receives (roles alternate, lengths and count within limits) | **Done** (step 5), except the spending cap, which is set in the Console |
-| 5 | Topic limits | In scope: US federal income tax, plus general personal finance education (budgeting, saving, how IRAs, 401(k)s and credit work). Declines personalised investment advice ("should I buy X?"). Tax answers must come from the IRS passages and cite them; finance-basics explanations may use general knowledge but must say they aren't from IRS sources. Set in the system prompt and checked in the evaluation | **Done** in the system prompt (step 5); not yet in the evaluation |
+| 5 | Topic limits | In scope: US federal income tax, plus general personal finance education (budgeting, saving, how IRAs, 401(k)s and credit work). Declines personalised investment advice ("should I buy X?"). Tax answers must come from the IRS passages and cite them; finance-basics explanations may use general knowledge but must say they aren't from IRS sources. Set in the system prompt and checked in the evaluation | **Done** in the system prompt (steps 5 and 8) and the evaluation (step 7) |
 | 6 | Streaming | Send sources first, then stream the answer as it's written | **Done** (step 6) |
-| 7 | Quality checks | Extend `eval.py` with multi-turn conversations, answer checks and questions it should decline. Run it before every change to prompts or search | **Partly done:** retrieval evaluation covers all publications (step 3). Multi-turn, answer and decline checks remain |
+| 7 | Quality checks | Extend `eval.py` with multi-turn conversations, answer checks and questions it should decline. Run it before every change to prompts or search | **Done:** retrieval (step 3) and answers, follow-ups and declines (step 7) |
 
 ### Out of scope for now
 
@@ -103,6 +105,8 @@ Settings in `config.py`: `KEYWORD_WEIGHT = 0.2` (vector search = 1.0), `SEARCH_C
 **Why hybrid:** vector search alone missed exact terms. In a probe of 10 exact-term questions it found the term in only 4 (e.g. it missed "Schedule 8812" and "Form 2441"); hybrid found 7, usually ranked first. On plain-language questions hybrid scores about the same as vector search alone (see step 3).
 
 ## Step 3: Evaluation across publications — done
+
+*These results used the top 11 passages; the app now uses 15 (step 8).*
 
 `eval.json` has **35 questions** (was 17), each with:
 
@@ -181,16 +185,66 @@ Done: the API returns `pub_name`, `pub_title`, `edition`, `section_path`, `headi
 
 Sources at 0.0 s, first words at 5.5 s, finished at 9.4 s. Before streaming, nothing showed for the whole 9–12 s.
 
-The 5.5 s before the first words is Claude thinking at its default effort (`high` on Claude Sonnet 5.5). A lower effort (`medium` or `low`) would usually start sooner but can reduce answer quality; measure it with answer checks in the evaluation (step 7) before changing it.
+The 5.5 s before the first words is Claude thinking at its default effort (`high` on Claude Sonnet 5.5). A lower effort (`medium` or `low`) would usually start sooner but can reduce answer quality; see step 9.
 
-## Step 7: Evaluation of conversations and answers — next
+## Step 7: Evaluation of conversations and answers — done
 
-Extend `eval.py` (decision 7):
+`eval_answers.py` runs the 27 cases in `eval_answers.json` through the app's real search, prompt and streaming code, then grades the last answer of each. It calls Claude, so it costs about **$1 a run**; `eval.py` (step 3) stays free.
 
-- **Multi-turn questions:** follow-ups such as "what about married couples?", checking that search uses the earlier questions. Needed before tuning `CONTEXT_WEIGHT`.
-- **Answer checks:** not just the retrieved passages, but whether the answer is correct, cites its sources and says which tax year applies.
-- **Questions it should decline:** personalised investment advice and off-topic questions, plus finance-basics questions that must be labelled as not from IRS sources.
-- These checks call Claude, so they cost money per run; keep them separate from the free retrieval checks.
+- **Cases:** 19 tax questions (8 of them follow-up conversations), 4 that should be declined, 4 on general finance. Key facts were checked against the IRS passages, and three questions come from real use.
+- **Grading:** plain code checks citations and the tax year. Claude Opus 5.5 judges whether each key fact is present and correct, whether it declined, and whether general answers say they aren't from IRS sources. The judge was tested on bad answers first and failed all of them.
+- **To pass:** a tax answer needs every key fact, a citation and, where it matters, the tax year.
+- **Safeguards:** failures are recorded apart from wrong answers, interrupted runs resume, and paid runs are refused if the runner or cases changed until someone runs `--approve-harness`. That check doesn't cover the app's own code, so confirm the app is the version you mean to test.
+- **Results** are in `.claude/hillclimb/answers/` (not in git).
+
+| Run | What changed | Passed |
+|---|---|---|
+| `baseline` | The app after step 6 | 23 of 26 (one answer cut off, not scored) |
+| `v1` | New system prompt, higher answer limit | 24 of 27 |
+| `v2` | Model-written search queries, 15 passages | 24 of 27 |
+
+The baseline first scored 21 of 26. Two cases demanded facts their question didn't ask for, so they were corrected and re-scored.
+
+**One run is noisy:** a case can flip between pass and fail with nothing changed, and 24 of 27 means a true rate anywhere from about 72% to 96%. Use 3 runs per case (`--reps 3`) to compare close versions.
+
+## Step 8: Better answers — built, one check left
+
+- **Crash fixed:** several searches at once could crash the whole backend on a Mac, because PyTorch isn't safe there when threads share the model. A lock now lets one search use the embedding model at a time (6 of 6 cold starts failed without it, 0 of 6 with it).
+- **Answers no longer cut off:** the limit is 5,000 tokens, up from 2,000. Claude's thinking counts towards it.
+- **System prompt rewritten**, in its own file, `prompts.py`. It leads with the direct answer, includes limits and conditions, covers federal tax only, and never mentions "passages", which users can't see (25 of 27 answers did before, 2 of 27 after).
+- **Model-written search queries:** people ask "what if I'm 66?" while the IRS writes "enhanced deduction for seniors", and no search setting bridged that. Claude Haiku 5.5 now writes up to 4 queries in the IRS's terms, for about $0.0001 and 0.9 s per question. Together they count as much as the user's own words. If the call fails or takes over 6 s, search uses the user's words only.
+
+| Free search check | Before | After |
+|---|---|---|
+| Facts the test cases need, found | 15 of 22 | 20 of 22 |
+| `eval.json` questions | 33 of 35 | 33-35 of 35 (the queries vary) |
+| MRR | 0.50 | 0.59 |
+
+**Tried and dropped:** more candidates per search, and adding titles or section names to the embeddings. Both made results worse or no better.
+
+**Still failing:**
+- **Car purchase:** now gives the $10,000 and income limits, but not that used cars don't qualify.
+- **Social Security:** doesn't say up to 85% can be taxable. The question asks when benefits start being taxed, so the case may be too strict.
+- **Roth withdrawal:** once claimed a first-home withdrawal can count before the 5-year period ends, which is wrong. The next 5 tries were correct. A prompt line on exceptions was added in response.
+
+**Left to check:** the query-writing code was overwritten by accident and restored. It hasn't been run since, because the API account ran out of credits.
+
+## Step 9: Lower effort — paused
+
+`ANSWER_EFFORT` in `ask.py` sets how much Claude thinks before answering (`high` by default). First test, on the 8 hardest cases with 3 runs each:
+
+| | High | Low |
+|---|---|---|
+| Passed | 15 of 24 | 15 of 24 |
+| First words | 5.6 s | **1.0 s** |
+| Full answer | 9.3 s | **5.5 s** |
+
+Low looks promising but isn't proven: this ran on the old search by accident, so three cases failed every time and couldn't show a difference.
+
+**When there are API credits again:**
+
+1. Confirm the query writing works (about a cent). Its fallback hides failures, so check for "Search queries not written" in the logs.
+2. Rerun high against low (about $1.80). Switch to low if quality holds; otherwise try medium.
 
 ## Things to watch
 
@@ -198,11 +252,12 @@ Extend `eval.py` (decision 7):
 - **New editions:** re-download and re-run ingestion early each year.
 - **Ingest ahead of time:** the Dockerfile runs `ingest.py` at build time, which builds both the vector database and the keyword index. Never ingest per question.
 - **Evaluation size:** at 35 questions, one question moves the score by about 3%. Grow `eval.json` before fine-tuning search settings further.
-- **No multi-turn evaluation yet:** follow-up search and the topic rules were tested by hand only. Add them to the evaluation before tuning `CONTEXT_WEIGHT` or the system prompt.
+- **API credits:** without them the app can't answer at all. Every Claude call fails with "credit balance is too low".
+- **New deductions list:** `SEARCH_QUERY_PROMPT` in `prompts.py` names the deductions new in 2025, because the small model may not know them. Update it when new editions are ingested.
 - **Spending cap:** set a monthly cap in the Anthropic Console; the code can't enforce one.
 
 ## Later steps (Path 1)
 
-1. Extend the evaluation (step 7).
-2. With answer checks in place, measure a lower effort setting to cut the wait before the first words.
+1. Finish the check in step 8 and the effort test in step 9.
+2. Log the full error when query writing fails, so a billing problem is obvious.
 3. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.

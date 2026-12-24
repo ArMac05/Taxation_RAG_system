@@ -2,16 +2,13 @@ import json
 import logging
 import os
 import re
-import threading
-import time
-from collections import defaultdict, deque
 from collections.abc import Iterator
-
 import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from ratelimit import RateLimiter
 
 from ask import (
     MAX_ANSWER_CHARS,
@@ -38,7 +35,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 # ---------------------------------------------------------------------------
 # Rate limit: per client IP, in memory (decision 4 in docs/plan.md)
 # ---------------------------------------------------------------------------
@@ -48,39 +44,7 @@ RATE_LIMITS:tuple[tuple[int, int], ...] = (
     (100, 24 * 3600),   # 100 messages a day
 )
 
-
-class RateLimiter:
-    """
-    Sliding-window limits per client. State lives in this process, so it resets on
-    restart and isn't shared between several server processes; that's enough for one
-    container. Behind a proxy or load balancer every request can appear to come from
-    the proxy's IP: run uvicorn with --proxy-headers (and --forwarded-allow-ips) so
-    request.client.host is the visitor's address.
-    """
-
-    def __init__(self, limits:tuple[tuple[int, int], ...]) -> None:
-        self.limits = limits
-        self.longest:int = max(window for _, window in limits)
-        self.hits:dict[str, deque[float]] = defaultdict(deque)
-        self.lock = threading.Lock()
-
-    def check(self, client:str) -> int | None:
-        """Record a request; return seconds to wait if over a limit, else None."""
-        now:float = time.monotonic()
-        with self.lock:
-            hits = self.hits[client]
-            while hits and now - hits[0] > self.longest:
-                hits.popleft()
-            for limit, window in self.limits:
-                recent = [t for t in hits if now - t < window]
-                if len(recent) >= limit:
-                    return int(window - (now - recent[0])) + 1
-            hits.append(now)
-            return None
-
-
 limiter = RateLimiter(RATE_LIMITS)
-
 
 def rate_limit(request:Request) -> None:
     client:str = request.client.host if request.client else "unknown"
@@ -91,7 +55,6 @@ def rate_limit(request:Request) -> None:
             detail="Too many messages. Please wait and try again.",
             headers={"Retry-After": str(retry_after)},
         )
-
 
 # ---------------------------------------------------------------------------
 # Requests
@@ -144,6 +107,7 @@ def chat_endpoint(req:ChatRequest) -> AskResponse:
     try:
         return chat(req.messages)
     except anthropic.APIError as exc:
+        log.error("Claude request failed. %s: %s", type(exc).__name__, exc)
         raise HTTPException(status_code=502, detail="LLM request failed") from exc
 
 
@@ -190,4 +154,5 @@ def ask_endpoint(req:AskRequest) -> AskResponse:
     try:
         return ask(req.question)
     except anthropic.APIError as exc:
+        log.error("Claude request failed. %s: %s", type(exc).__name__, exc)
         raise HTTPException(status_code=502, detail="LLM request failed") from exc
