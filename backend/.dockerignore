@@ -5,3 +5,5 @@ __pycache__/
 .mypy_cache/
 .DS_Store
 results_*.json
+tests/
+.pytest_cache/

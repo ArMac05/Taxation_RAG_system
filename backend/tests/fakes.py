@@ -8,7 +8,7 @@ import json
 from types import SimpleNamespace
 
 import anthropic
-import httpx
+import httpx2 as httpx      # the version Claude's own package uses
 
 
 def api_error(message="Your credit balance is too low"):
