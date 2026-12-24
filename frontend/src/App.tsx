@@ -19,6 +19,7 @@ import { nameSections } from './sections'
 import { Sidebar } from './Sidebar'
 import { SourcesPanel } from './SourcesPanel'
 import { ThemeToggle } from './ThemeToggle'
+import { useStickToBottom } from './useStickToBottom'
 import './App.css'
 
 // Same limits as AskRequest in backend/api.py
@@ -80,7 +81,6 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(wideScreen.matches)
   const [sourcesOpen, setSourcesOpen] = useState(wideScreen.matches)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const endRef = useRef<HTMLDivElement>(null)
 
   const selected = conversations.find((conversation) => conversation.id === selectedId)
   const turns = selected?.turns ?? []
@@ -102,11 +102,8 @@ function App() {
   useEffect(() => saveConversations(conversations), [conversations])
   useEffect(() => onConversationsChange(() => setConversations(loadConversations())), [])
 
-  // Keep the newest question or answer in view, also while the answer streams
-  const streamedLength = pendingHere ? pending.answer.length : 0
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' })
-  }, [turns.length, pendingHere, streamedLength])
+  const threadShown = turns.length > 0 || pendingHere
+  const { boxRef, stick } = useStickToBottom(selected?.id, threadShown)
 
   useEffect(() => {
     function handleWidthChange() {
@@ -125,6 +122,7 @@ function App() {
   }, [])
 
   function handleSelect(id: number | null) {
+    stick()
     setSelectedId(id)
     setSourcesTurn(null)
     setError(null)
@@ -148,6 +146,7 @@ function App() {
 
   async function handleAsk() {
     const question = draft.trim()
+    stick()
     const conversation = selected && !full ? selected : null
     const conversationId = conversation?.id ?? newConversationId()
     setPending({ conversationId: conversation?.id ?? null, question, sources: null, answer: '' })
@@ -215,10 +214,10 @@ function App() {
           <ThemeToggle />
         </header>
 
-        {/* The key resets the scroll position when the chat changes */}
-        <div className="content" key={selected?.id ?? 'new'}>
-          {turns.length > 0 || pendingHere ? (
-            <div className="column">
+        <div className="content" ref={boxRef}>
+          {threadShown ? (
+            // The key gives each chat its own buttons, so "Copied" doesn't carry over
+            <div className="column thread" key={selected?.id ?? 'new'}>
               {turns.map((turn, index) => (
                 <section className="turn" key={index} aria-label={`Question ${index + 1}`}>
                   <p className="question">{turn.question}</p>
@@ -251,7 +250,6 @@ function App() {
                   )}
                 </section>
               )}
-              <div ref={endRef} />
             </div>
           ) : (
             <div className="start">
@@ -271,34 +269,35 @@ function App() {
               ))}
             </div>
           )}
-        </div>
 
-        <div className="column">
-          {error && <p className="error" role="alert">{error}</p>}
-          {full ? (
-            <div className="chat-full" role="status">
-              <p>This chat has reached its limit of {MAX_TURNS} questions.</p>
-              <button type="button" className="start-new-chat" onClick={() => handleSelect(null)}>
-                <Icon name="plus" />
-                Start a new chat
-              </button>
-            </div>
-          ) : (
-            <Composer
-              value={draft}
-              minLength={MIN_LENGTH}
-              maxLength={MAX_LENGTH}
-              busy={pending !== null}
-              placeholder={turns.length > 0 ? 'Ask a follow-up question' : 'Ask about US federal income tax'}
-              inputRef={inputRef}
-              onChange={setDraft}
-              onSubmit={handleAsk}
-            />
-          )}
-          <p className="disclaimer">
-            General information, not tax advice. AI answers can be wrong, so check{' '}
-            <a href="https://www.irs.gov/forms-instructions">the IRS publications</a>.
-          </p>
+          {/* Inside the scrolling area, so its scroll bar reaches the bottom of the window */}
+          <div className="column footer">
+            {error && <p className="error" role="alert">{error}</p>}
+            {full ? (
+              <div className="chat-full" role="status">
+                <p>This chat has reached its limit of {MAX_TURNS} questions.</p>
+                <button type="button" className="start-new-chat" onClick={() => handleSelect(null)}>
+                  <Icon name="plus" />
+                  Start a new chat
+                </button>
+              </div>
+            ) : (
+              <Composer
+                value={draft}
+                minLength={MIN_LENGTH}
+                maxLength={MAX_LENGTH}
+                busy={pending !== null}
+                placeholder={turns.length > 0 ? 'Ask a follow-up question' : 'Ask about US federal income tax'}
+                inputRef={inputRef}
+                onChange={setDraft}
+                onSubmit={handleAsk}
+              />
+            )}
+            <p className="disclaimer">
+              General information, not tax advice. AI answers can be wrong, so check{' '}
+              <a href="https://www.irs.gov/forms-instructions">the IRS publications</a>.
+            </p>
+          </div>
         </div>
       </main>
 

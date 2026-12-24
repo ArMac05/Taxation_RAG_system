@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import App from './App'
@@ -93,6 +93,20 @@ describe('asking a question', () => {
     await user.click(button('Start a new chat'))
     expect(questionBox()).toBeInTheDocument()
   })
+})
+
+// --- Scrolling ----------------------------------------------------------------
+
+test('opening a chat goes to its end, also when it is as long as the one before', async () => {
+  const user = openApp(chat(1, 'First chat'), chat(2, 'Second chat'))
+  const content = document.querySelector('.content')!
+  Object.defineProperty(content, 'scrollHeight', { value: 1000 })
+  await user.click(button('First chat'))
+  expect(content.scrollTop).toBe(1000)
+  content.scrollTop = 100
+  fireEvent.scroll(content) // reading further up
+  await user.click(button('Second chat'))
+  expect(content.scrollTop).toBe(1000)
 })
 
 // --- Renaming -----------------------------------------------------------------
