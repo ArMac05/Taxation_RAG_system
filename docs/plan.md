@@ -273,10 +273,12 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 
 ## Step 12: Putting it online — next
 
-1. **Check that the Docker image builds.** It hasn't been built since search, ingestion and the prompts changed.
+1. **Check that the Docker image builds.** Done (2026-12-23). It takes about 4 minutes, starts in about 5 seconds and uses about 490 MB of memory, so plan for a host with at least 1 GB. The app runs as a normal user that can't change the code, PyTorch is pinned, and `.env`, the tests and the excluded EPUBs are left out. Search inside it found 35 of 35 `eval.json` questions, and it handled 6 questions at once. Not tried with the real Claude yet.
 2. **Choose where to host** the backend and the website.
 3. **Before anyone else uses it:** set the spending cap in the Console, set `ALLOWED_ORIGINS` to the website's address, and run uvicorn with `--proxy-headers` if there's a proxy in front (see the rate limit in step 5).
-4. **Optionally, deploy automatically** after the tests pass on `main`.
+4. **Build for the right kind of server.** An image built on an Apple Silicon Mac only runs on ARM servers; for the more common x86 ones, build it with `--platform linux/amd64` or on the host.
+5. **Optionally, make the image smaller.** It's about 2.15 GB unpacked and 0.66 GB to download, mostly PyTorch and packages that come with it. The same embedding model could run on `onnxruntime`, which is already installed for ChromaDB, and save roughly 1 GB. Check first that `eval.py` gives the same results.
+6. **Optionally, deploy automatically** after the tests pass on `main`.
 
 ## Things to watch
 
