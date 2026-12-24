@@ -1,6 +1,6 @@
 # Project plan
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Product direction
 
@@ -24,6 +24,9 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 7. Evaluation of conversations and answers | **Done** (2026-12-22) |
 | 8. Better answers: prompt and search | **Built** (2026-12-22); one check left |
 | 9. Lower effort, for a faster start | **Paused:** no API credits |
+| 10. Automated tests | **Done** (2026-12-23) |
+| 11. Website improvements | **Done** (2026-12-23) |
+| 12. Putting it online | Next |
 
 ## Path 1: system design
 
@@ -154,7 +157,7 @@ Done: the API returns `pub_name`, `pub_title`, `edition`, `section_path`, `headi
 
 ### Frontend
 
-- **Conversations in the browser (decision 1):** `history.ts` stores conversations (a list of question-and-answer turns) under the `conversations` key. Questions saved before this change are converted to one-question conversations on first load; the old `question-history` key is left as a backup.
+- **Conversations in the browser (decision 1):** `history.ts` stores conversations (a list of question-and-answer turns) under the `conversations` key. Questions saved before this change are converted to one-question conversations on first load; the old `question-history` key is left as a backup. Deleting a chat (step 11) removes it from both.
 - **The chat view** shows the whole thread; the question box adds follow-ups ("Ask a follow-up question"). Each answer has a "Sources for this answer" button, and the sources panel says which answer it belongs to.
 - **Sidebar:** "Chat history" with "New chat"; a chat moves to the top when it gets a new answer.
 - **Limit:** after 10 questions the question box is replaced by "This chat has reached its limit of 10 questions" and a "Start a new chat" button. Too many messages (429) gets its own error message.
@@ -227,7 +230,7 @@ The baseline first scored 21 of 26. Two cases demanded facts their question didn
 - **Social Security:** doesn't say up to 85% can be taxable. The question asks when benefits start being taxed, so the case may be too strict.
 - **Roth withdrawal:** once claimed a first-home withdrawal can count before the 5-year period ends, which is wrong. The next 5 tries were correct. A prompt line on exceptions was added in response.
 
-**Left to check:** the query-writing code was overwritten by accident and restored. It hasn't been run since, because the API account ran out of credits.
+**Left to check:** the query-writing code was overwritten by accident and restored. It hasn't run against the real Claude since, because the API account ran out of credits. The tests in step 10 show that it's connected properly and that the fallback works.
 
 ## Step 9: Lower effort — paused
 
@@ -246,6 +249,35 @@ Low looks promising but isn't proven: this ran on the old search by accident, so
 1. Confirm the query writing works (about a cent). Its fallback hides failures, so check for "Search queries not written" in the logs.
 2. Rerun high against low (about $1.80). Switch to low if quality holds; otherwise try medium.
 
+## Step 10: Automated tests — done
+
+Free tests that run in seconds and never call Claude. They were added after the search code vanished from `ask.py` by accident and nobody noticed until a paid test had run without it.
+
+- **Backend** (28 tests, `backend/tests/`): text cleanup, keyword queries, the rate limiter, the request checks, search, follow-ups, streaming, refusals and failures.
+- **Fakes** (`tests/fakes.py`) stand in for Claude, the embedding model and the vector database; `tests/conftest.py` puts them in place before the app loads, with a made-up API key. No database, EPUBs or large packages are needed.
+- **Website** (29 tests, `frontend/src/*.test.ts(x)`): uses the site the way a person does, in a pretend browser, with a fake server.
+- **On GitHub** (`.github/workflows/tests.yml`): both run on every pull request and after each merge into `main`, with the linter and the frontend build. No API key is stored there. A failure is a warning only, unless a rule is added in the repository's settings to block merging.
+- **What they can't tell:** whether answers are good (step 7 does that) or how the site looks.
+
+Two backend pieces moved into their own files so they can be tested alone: `keywords.py` and `ratelimit.py`.
+
+**Failures now say why:** `ask.py` and `api.py` log the full reason when a Claude call fails. Visitors only see a general message.
+
+## Step 11: Website improvements — done
+
+- **Rename and delete chats** from the sidebar (`ChatRow.tsx`). Deleting asks first and isn't possible while the chat is being answered, because the answer would bring it back.
+- **Copy an answer** with its formatting, or as plain text with list numbers and table columns kept (`CopyButton.tsx`).
+- **Tables** show as tables, which needed the `remark-gfm` package (`Answer.tsx`). A single `~` is left alone, because answers can use it for "about".
+- **Scrolling** (`useStickToBottom.ts`): the chat stays at its end as an answer or the message box grows. Scrolling up lets go, so reading isn't interrupted.
+- **Message box** (`Composer.tsx`): inside the chat's scrolling area and pinned to the bottom, so the scroll bar runs the full height of the window. The send button sits beside one line of text, and below more than one.
+
+## Step 12: Putting it online — next
+
+1. **Check that the Docker image builds.** It hasn't been built since search, ingestion and the prompts changed.
+2. **Choose where to host** the backend and the website.
+3. **Before anyone else uses it:** set the spending cap in the Console, set `ALLOWED_ORIGINS` to the website's address, and run uvicorn with `--proxy-headers` if there's a proxy in front (see the rate limit in step 5).
+4. **Optionally, deploy automatically** after the tests pass on `main`.
+
 ## Things to watch
 
 - **Mixed editions:** Pub 17 is the 2025 edition, while Pubs 505, 523, 596, 915, 925 and others are 2026 (Pubs 509 and 926 are 2027). A question about deadlines or amounts can pull passages from different tax years. Show the edition with every source, and consider choosing one tax year per publication when downloading.
@@ -258,6 +290,18 @@ Low looks promising but isn't proven: this ran on the old search by accident, so
 
 ## Later steps (Path 1)
 
-1. Finish the check in step 8 and the effort test in step 9.
-2. Log the full error when query writing fails, so a billing problem is obvious.
-3. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.
+1. When there are API credits: finish the check in step 8 and the effort test in step 9.
+2. Put the app online (step 12).
+3. Get the used-car rule to Claude: the passage is in the database, but search doesn't rank it high enough (step 8).
+4. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.
+
+## Possible later: AWS
+
+Not planned for now. If it's picked up:
+
+- **S3** could store the EPUBs. It's simple and cheap.
+- **OpenSearch Serverless** could replace both ChromaDB and the keyword index. Use a NextGen collection, which stops charging for compute when idle; Classic ones have a minimum charge of about $350 a month. It isn't expected to improve the answers.
+- **Nova embeddings** (on Amazon Bedrock) would mean ingesting everything again, since vectors from different models can't be mixed.
+- **Textract** reads scans and PDFs, so it doesn't help with EPUBs. It fits the tax filing path, for reading W-2s, once sensitive data can be stored safely.
+
+Prices were looked up in December 2026, partly from third-party guides, so check them again first.
