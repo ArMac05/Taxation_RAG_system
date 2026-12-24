@@ -438,6 +438,39 @@ a:focus-visible {
   color: var(--accent);
 }
 
+/* Tables in answers */
+
+.table-scroll {
+  margin: 12px 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.answer table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.answer th,
+.answer td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.answer th {
+  background: var(--panel);
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.answer tr:last-child td {
+  border-bottom: 0;
+}
+
 /* Conversation */
 
 .copy-button,

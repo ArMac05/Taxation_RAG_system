@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
+import { Answer } from './Answer'
 import { ApiError, StreamError, streamMessage, type Source } from './api'
 import { Composer } from './Composer'
 import { CopyButton } from './CopyButton'
@@ -222,9 +222,7 @@ function App() {
               {turns.map((turn, index) => (
                 <section className="turn" key={index} aria-label={`Question ${index + 1}`}>
                   <p className="question">{turn.question}</p>
-                  <div className="answer">
-                    <Markdown>{nameSections(turn.result.answer)}</Markdown>
-                  </div>
+                  <Answer text={nameSections(turn.result.answer)} />
                   <CopyButton />
                   {turn.result.sources.length > 0 && (
                     <button
@@ -245,9 +243,7 @@ function App() {
                 <section className="turn" aria-label="New question" aria-busy="true">
                   <p className="question">{pending.question}</p>
                   {pending.answer ? (
-                    <div className="answer">
-                      <Markdown>{pending.answer}</Markdown>
-                    </div>
+                    <Answer text={pending.answer} />
                   ) : (
                     <p role="status">
                       {pending.sources ? 'Writing the answer…' : 'Searching IRS publications…'}
