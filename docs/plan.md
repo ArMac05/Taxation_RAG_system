@@ -213,7 +213,7 @@ The baseline first scored 21 of 26. Two cases demanded facts their question didn
 
 ## Step 8: Better answers — built, one check left
 
-- **Crash fixed:** several searches at once could crash the whole backend on a Mac, because PyTorch isn't safe there when threads share the model. A lock now lets one search use the embedding model at a time (6 of 6 cold starts failed without it, 0 of 6 with it).
+- **Crash fixed:** several searches at once could crash the whole backend on a Mac, because PyTorch isn't safe there when threads share the model. A lock now lets one search use the embedding model at a time (6 of 6 cold starts failed without it, 0 of 6 with it). Later replaced by a way to run the model that needs no lock (step 12).
 - **Answers no longer cut off:** the limit is 5,000 tokens, up from 2,000. Claude's thinking counts towards it.
 - **System prompt rewritten**, in its own file, `prompts.py`. It leads with the direct answer, includes limits and conditions, covers federal tax only, and never mentions "passages", which users can't see (25 of 27 answers did before, 2 of 27 after).
 - **Model-written search queries:** people ask "what if I'm 66?" while the IRS writes "enhanced deduction for seniors", and no search setting bridged that. Claude Haiku 5.5 now writes up to 4 queries in the IRS's terms, for about $0.0001 and 0.9 s per question. Together they count as much as the user's own words. If the call fails or takes over 6 s, search uses the user's words only.
@@ -274,12 +274,22 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 
 ## Step 12: Putting it online — next
 
-1. **Check that the Docker image builds.** Done (2026-12-23). It takes about 4 minutes, starts in about 5 seconds and uses about 490 MB of memory, so plan for a host with at least 1 GB. The app runs as a normal user that can't change the code, PyTorch is pinned, and `.env`, the tests and the excluded EPUBs are left out. Search inside it found 35 of 35 `eval.json` questions, and it handled 6 questions at once. Not tried with the real Claude yet.
+1. **Check that the Docker image builds, and make it small.** Done (2026-12-25). It takes about 4 minutes to build. The app runs as a normal user that can't change the code, and `.env`, the tests and the excluded EPUBs are left out. Search inside it found 35 of 35 `eval.json` questions. Not tried with the real Claude yet.
+
+   The embedding model now runs on `onnxruntime` (`embed.py`) instead of PyTorch. It's the same model: all 12,455 passages and their vectors came out the same, and it needs no lock (step 8).
+
+   | | With PyTorch | Now |
+   |---|---|---|
+   | Size Docker shows | 2.8 GB | **1.22 GB** |
+   | Download | about 660 MB | **about 320 MB** |
+   | Memory at the start | 423 MB | **253 MB** |
+   | Memory after 10 questions at once | 558 MB | **307 MB** |
+
+   It also handled 6 questions at once on a container limited to 512 MB. A host with 1 GB is comfortable.
 2. **Choose where to host** the backend and the website.
 3. **Before anyone else uses it:** set the spending cap in the Console, set `ALLOWED_ORIGINS` to the website's address, and run uvicorn with `--proxy-headers` if there's a proxy in front (see the rate limit in step 5).
 4. **Build for the right kind of server.** An image built on an Apple Silicon Mac only runs on ARM servers; for the more common x86 ones, build it with `--platform linux/amd64` or on the host.
-5. **Optionally, make the image smaller.** It's about 2.15 GB unpacked and 0.66 GB to download, mostly PyTorch and packages that come with it. The same embedding model could run on `onnxruntime`, which is already installed for ChromaDB, and save roughly 1 GB. Check first that `eval.py` gives the same results.
-6. **Optionally, deploy automatically** after the tests pass on `main`.
+5. **Optionally, deploy automatically** after the tests pass on `main`.
 
 ## Step 13: Whole sections in search — built
 

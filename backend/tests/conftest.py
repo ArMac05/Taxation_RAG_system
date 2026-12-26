@@ -36,7 +36,7 @@ os.environ["ANTHROPIC_API_KEY"] = "not-a-real-key"
 os.environ["ANTHROPIC_WORKSPACE_ID"] = "not-a-real-workspace"
 collection = FakeCollection(CHUNKS, found_by_meaning=["p501-0001", "p501-0002"],
                             metadata=METADATA)
-sys.modules["sentence_transformers"] = SimpleNamespace(SentenceTransformer=lambda name: FakeEmbedder())
+sys.modules["embed"] = SimpleNamespace(Embedder=FakeEmbedder, MAX_TOKENS=256, SPECIAL_TOKENS=2)
 sys.modules["chromadb"] = SimpleNamespace(
     PersistentClient=lambda path: SimpleNamespace(get_collection=lambda name: collection))
 

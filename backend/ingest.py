@@ -13,6 +13,7 @@ Chunk sizes are counted in embedding-model tokens.
 import re
 import sqlite3
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
@@ -20,7 +21,6 @@ from xml.etree import ElementTree as ET
 import chromadb
 import numpy as np
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
-from sentence_transformers import SentenceTransformer
 
 from config import (
     CHUNK_OVERLAP_TOKENS,
@@ -29,10 +29,10 @@ from config import (
     DATA_DIR,
     DEDUP_SIMILARITY,
     DIGEST_PUBS,
-    EMBED_MODEL,
     KEYWORD_DB,
     MAX_SECTION_PASSAGES,
 )
+from embed import MAX_TOKENS, SPECIAL_TOKENS, Embedder
 
 NS: dict[str, str] = {
     "container": "urn:oasis:names:tc:opendocument:xmlns:container",
@@ -436,16 +436,12 @@ def is_skipped(path: list[str]) -> bool:
 # ---------------------------------------------------------------------------
 
 class Chunker:
-    def __init__(self, tokenizer, max_seq_length: int,
+    def __init__(self, count_tokens: Callable[[str], int],
                  size: int = CHUNK_TOKENS, overlap: int = CHUNK_OVERLAP_TOKENS) -> None:
-        self.tok = tokenizer
-        # 2 tokens are reserved for the model's special start/end tokens
-        self.hard_cap: int = max_seq_length - 2
+        self.count = count_tokens
+        self.hard_cap: int = MAX_TOKENS - SPECIAL_TOKENS
         self.size: int = min(size, self.hard_cap)
         self.overlap: int = overlap
-
-    def count(self, text: str) -> int:
-        return len(self.tok.encode(text, add_special_tokens=False, verbose=False))
 
     def split_long(self, text: str) -> list[str]:
         """Split text longer than the chunk size by sentence, then by word."""
@@ -694,8 +690,8 @@ def main() -> None:
     if not epubs:
         raise SystemExit(f"No .epub files found in {DATA_DIR}/")
 
-    model = SentenceTransformer(EMBED_MODEL)
-    chunker = Chunker(model.tokenizer, model.max_seq_length)
+    model = Embedder()
+    chunker = Chunker(model.count_tokens)
 
     ids: list[str] = []
     texts: list[str] = []
@@ -726,7 +722,8 @@ def main() -> None:
     if longest > chunker.hard_cap:
         raise SystemExit("A chunk exceeds the embedding model's limit")
 
-    vectors: np.ndarray = model.encode(texts, show_progress_bar=True)
+    print("Embedding them...", flush=True)
+    vectors: np.ndarray = model.encode(texts)
 
     keep, also_in = deduplicate(vectors, [m["pub_id"] for m in metadatas], texts)
     for i, pubs in also_in.items():

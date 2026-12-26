@@ -2,7 +2,6 @@ import json
 import logging
 import os
 import sqlite3
-import threading
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -10,10 +9,8 @@ import anthropic
 import chromadb
 from dotenv import load_dotenv
 from pydantic import BaseModel
-from sentence_transformers import SentenceTransformer
 from config import (
     COLLECTION,
-    EMBED_MODEL,
     KEYWORD_DB,
     KEYWORD_WEIGHT,
     MAX_SECTION_PASSAGES,
@@ -23,6 +20,7 @@ from config import (
     SECTION_TITLE_MATCH,
     MODEL_NAME
 )
+from embed import Embedder
 from keywords import keyword_query
 from prompts import REFUSAL_ANSWER, SEARCH_QUERY_PROMPT, SYSTEM_PROMPT
 
@@ -52,10 +50,7 @@ CONTEXT_QUESTIONS:int = 2      # earlier questions that also steer the search
 CONTEXT_WEIGHT:float = 0.5     # their weight against the latest question (1.0)
 
 
-embedder = SentenceTransformer(EMBED_MODEL)
-# PyTorch can crash the process when several threads use the model at once on a Mac's
-# GPU, and the API answers requests in parallel threads. Encoding takes milliseconds.
-embedder_lock = threading.Lock()
+embedder = Embedder()
 collection = chromadb.PersistentClient(path="db").get_collection(COLLECTION)
 llm = anthropic.Anthropic(
     default_headers={
@@ -101,8 +96,7 @@ def keyword_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
 
 def vector_search(question:str, n:int = SEARCH_CANDIDATES) -> list[str]:
     """Chunk IDs ranked by embedding similarity."""
-    with embedder_lock:
-        q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
+    q_emb:list[list[float]] = embedder.encode([QUERY_PREFIX + question]).tolist()
     res = collection.query(
         query_embeddings=[list(map(float, q)) for q in q_emb],
         n_results=n,
@@ -268,9 +262,8 @@ def add_section(chunks:list[dict[str, str]], queries:list[str]) -> list[dict[str
     openers = [c for c in chunks if c.get("section_rest")]
     if not openers:
         return chunks
-    with embedder_lock:
-        vectors:list[list[float]] = embedder.encode(
-            [c["section_title"] for c in openers] + queries).tolist()
+    vectors:list[list[float]] = embedder.encode(
+        [c["section_title"] for c in openers] + queries).tolist()
     titles, wanted = vectors[:len(openers)], vectors[len(openers):]
     # The model's vectors have length 1, so this is their cosine similarity
     scores:list[float] = [

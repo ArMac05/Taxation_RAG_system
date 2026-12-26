@@ -145,7 +145,7 @@ Run these from `frontend/`.
 | "The AI service couldn't answer just now" or "The answer was interrupted" | Claude couldn't be reached. The backend's terminal shows the real reason, such as `Your credit balance is too low`. |
 | "Can't reach the server" | The backend isn't running, or `ALLOWED_ORIGINS` doesn't include the frontend's address. |
 | `Search queries not written` in the backend's terminal | The small model that rewrites questions failed, and the reason follows. Search still works, using the question as asked. |
-| The backend hangs while starting | It may be waiting to check for a newer embedding model. Start it with `HF_HUB_OFFLINE=1` in front of the command. |
+| The backend hangs the first time it starts | It's downloading the embedding model (about 90 MB). After that it's kept, and starting needs no internet. |
 
 ## Limits
 
