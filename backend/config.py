@@ -26,3 +26,9 @@ SEARCH_CANDIDATES:int = 30       # results taken from each search before merging
 RRF_K:int = 60                   # standard RRF constant; higher flattens rank differences
 KEYWORD_WEIGHT:float = 0.2       # keyword search's weight in the merge (vector search = 1.0); tuned on eval.json + exact-term questions
 MODEL_NAME:str = "claude-sonnet-5-5"    # anthropic model for API calls
+
+# Whole sections: the opening of a section often leaves the conditions for later. When
+# search finds the opening and the section's title clearly matches the question, the
+# rest of the section is added to the results.
+MAX_SECTION_PASSAGES:int = 15    # longer sections are never added whole
+SECTION_TITLE_MATCH:float = 0.6  # similarity (0-1) between the title and a search query

@@ -37,6 +37,22 @@ def test_still_answers_and_logs_why_when_queries_fail(claude, caplog):
     assert "credit balance is too low" in caplog.text
 
 
+def test_section_that_matches_the_question_is_added_whole(claude):
+    from ask import chat
+    claude.queries = ["car loan interest deduction"]
+    ids = source_ids(chat([user("I bought a car. Is that deductible?")]))
+    start = ids.index("i1040-0001")
+    assert ids[start:start + 3] == ["i1040-0001", "i1040-0002", "i1040-0003"]     # in page order
+
+
+def test_section_is_not_added_when_its_title_is_about_something_else(claude):
+    from ask import chat
+    claude.queries = ["you may be able to"]      # finds the opening, but not by its topic
+    ids = source_ids(chat([user("What filing status should I use?")]))
+    assert "i1040-0001" in ids
+    assert "i1040-0003" not in ids
+
+
 # --- Conversations ------------------------------------------------------------
 
 def test_follow_up_sends_the_same_passages_again(claude):

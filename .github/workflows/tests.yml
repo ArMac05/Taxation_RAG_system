@@ -33,7 +33,7 @@ jobs:
       # tests/conftest.py), so skip those packages: they are several gigabytes
       - name: Install packages
         run: |
-          grep -vE '^(chromadb|sentence-transformers|EbookLib|beautifulsoup4|numpy)==' requirements.txt > ci.txt
+          grep -vE '^(chromadb|sentence-transformers|EbookLib)==' requirements.txt > ci.txt
           pip install -r ci.txt pytest
       - name: Run the tests
         run: python -m pytest tests -v

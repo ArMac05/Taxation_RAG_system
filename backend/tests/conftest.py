@@ -20,13 +20,22 @@ CHUNKS = {
     "p501-0001": "Filing status. There are five filing statuses.",
     "p501-0002": "Head of household. You must be considered unmarried.",
     "p554-0001": "Enhanced deduction for seniors. The maximum amount is $6,000.",
+    "i1040-0001": "You may be able to deduct car loan interest.",
+    "i1040-0002": "Maximum amount. The most you can claim is $10,000.",
+    "i1040-0003": "Applicable passenger vehicle. A used vehicle does not qualify.",
+}
+# i1040-0001 opens a section that the two after it belong to
+METADATA = {
+    "i1040-0001": {"section_title": "No Tax on Car Loan Interest",
+                   "section_rest": "i1040-0002,i1040-0003"},
 }
 
 # ask.py loads the model and the database as soon as it's imported, so the fakes must
 # be in place first. The made-up key means a call that slipped past them couldn't be billed.
 os.environ["ANTHROPIC_API_KEY"] = "not-a-real-key"
 os.environ["ANTHROPIC_WORKSPACE_ID"] = "not-a-real-workspace"
-collection = FakeCollection(CHUNKS, found_by_meaning=["p501-0001", "p501-0002"])
+collection = FakeCollection(CHUNKS, found_by_meaning=["p501-0001", "p501-0002"],
+                            metadata=METADATA)
 sys.modules["sentence_transformers"] = SimpleNamespace(SentenceTransformer=lambda name: FakeEmbedder())
 sys.modules["chromadb"] = SimpleNamespace(
     PersistentClient=lambda path: SimpleNamespace(get_collection=lambda name: collection))

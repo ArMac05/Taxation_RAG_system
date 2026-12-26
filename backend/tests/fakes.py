@@ -5,6 +5,7 @@ can't tell the difference.
 """
 
 import json
+import math
 from types import SimpleNamespace
 
 import anthropic
@@ -88,18 +89,28 @@ class FakeStream:
 
 
 class FakeEmbedder:
-    """Every question gets the same meaningless vector: FakeCollection ignores it."""
+    """Texts are similar when they share words. (FakeCollection's search ignores vectors.)"""
+
+    def __init__(self):
+        self.words = []
 
     def encode(self, texts):
-        return SimpleNamespace(tolist=lambda: [[0.0] for _ in texts])
+        return SimpleNamespace(tolist=lambda: [self._vector(t) for t in texts])
+
+    def _vector(self, text):
+        words = set(text.lower().split())
+        self.words += [w for w in sorted(words) if w not in self.words]
+        length = math.sqrt(len(words)) or 1.0
+        return [(w in words) / length for w in self.words] + [0.0] * (1000 - len(self.words))
 
 
 class FakeCollection:
     """A tiny vector database. Its search always finds the chunks in `found_by_meaning`."""
 
-    def __init__(self, chunks, found_by_meaning):
+    def __init__(self, chunks, found_by_meaning, metadata):
         self.chunks = chunks
         self.found_by_meaning = found_by_meaning
+        self.metadata = metadata
 
     def query(self, query_embeddings, n_results, include):
         return {"ids": [self.found_by_meaning[:n_results]]}
@@ -107,4 +118,5 @@ class FakeCollection:
     def get(self, ids, include):
         found = [i for i in self.chunks if i in ids]
         return {"ids": found, "documents": [self.chunks[i] for i in found],
-                "metadatas": [{"pub_id": i.rsplit("-", 1)[0], "edition": "2025"} for i in found]}
+                "metadatas": [{"pub_id": i.rsplit("-", 1)[0], "edition": "2025",
+                               **self.metadata.get(i, {})} for i in found]}
