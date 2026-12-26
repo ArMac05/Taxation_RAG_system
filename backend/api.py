@@ -14,7 +14,7 @@ from ask import (
     MAX_ANSWER_CHARS,
     MAX_MESSAGES,
     MAX_QUESTION_CHARS,
-    TOP_k,
+    MAX_SOURCES,
     AskResponse,
     ChatMessage,
     ask,
@@ -85,7 +85,7 @@ class ChatRequest(BaseModel):
             if m.role == "user":
                 if not 3 <= len(m.content.strip()) <= MAX_QUESTION_CHARS:
                     raise ValueError(f"questions must be 3 to {MAX_QUESTION_CHARS} characters")
-                if len(m.source_ids) > TOP_k or not all(CHUNK_ID.fullmatch(s) for s in m.source_ids):
+                if len(m.source_ids) > MAX_SOURCES or not all(CHUNK_ID.fullmatch(s) for s in m.source_ids):
                     raise ValueError("invalid source_ids")
             else:
                 if not m.content.strip() or len(m.content) > MAX_ANSWER_CHARS:

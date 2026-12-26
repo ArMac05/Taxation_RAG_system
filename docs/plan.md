@@ -1,6 +1,6 @@
 # Project plan
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## Product direction
 
@@ -27,13 +27,14 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 10. Automated tests | **Done** (2026-12-23) |
 | 11. Website improvements | **Done** (2026-12-23) |
 | 12. Putting it online | Next |
+| 13. Whole sections in search | **Built** (2026-12-25); not tried with the real Claude yet |
 
 ## Path 1: system design
 
 The server stays stateless and does not store conversations. For each message it:
 
 1. Validates the conversation the browser sent, and applies the rate limit.
-2. Searches the publications (hybrid search) for the latest question, for that question with the previous 2 included, and for up to 4 queries a small model writes in the IRS's wording. The rankings are merged and the top 15 passages kept.
+2. Searches the publications (hybrid search) for the latest question, for that question with the previous 2 included, and for up to 4 queries a small model writes in the IRS's wording. The rankings are merged and the top 15 passages kept. If one of them opens a section whose title matches the question, the rest of that section is added (step 13).
 3. Sends the conversation to Claude, with each question's passages attached to that question.
 4. Streams the reply back: the sources first, then the answer as it's written, then the complete answer.
 
@@ -226,7 +227,7 @@ The baseline first scored 21 of 26. Two cases demanded facts their question didn
 **Tried and dropped:** more candidates per search, and adding titles or section names to the embeddings. Both made results worse or no better.
 
 **Still failing:**
-- **Car purchase:** now gives the $10,000 and income limits, but not that used cars don't qualify.
+- **Car purchase:** now gives the $10,000 and income limits, but not that used cars don't qualify. Search was fixed in step 13; the answer still has to be checked.
 - **Social Security:** doesn't say up to 85% can be taxable. The question asks when benefits start being taxed, so the case may be too strict.
 - **Roth withdrawal:** once claimed a first-home withdrawal can count before the 5-year period ends, which is wrong. The next 5 tries were correct. A prompt line on exceptions was added in response.
 
@@ -280,6 +281,21 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 5. **Optionally, make the image smaller.** It's about 2.15 GB unpacked and 0.66 GB to download, mostly PyTorch and packages that come with it. The same embedding model could run on `onnxruntime`, which is already installed for ChromaDB, and save roughly 1 GB. Check first that `eval.py` gives the same results.
 6. **Optionally, deploy automatically** after the tests pass on `main`.
 
+## Step 13: Whole sections in search — built
+
+**The problem:** asked about buying a car, the app never said that used cars don't qualify for the loan interest deduction. The passage says "an APV is any vehicle that…" and never mentions loans, interest or deductions, so by meaning it ranked between about 1,000th and 8,000th. Its section title says what it's about, but in the 1040 Instructions such titles are only styled to look like headings, and ingestion read them as ordinary text.
+
+**The fix:**
+
+- **Ingestion** (`ingest.py`) recognises those styled titles, and notes for each passage that opens a section which passages follow in it.
+- **Search** (`add_section()` in `ask.py`): if a result opens a section whose title clearly matches the question or a written query, the rest of the section is added. At most one section, of up to 15 passages. Settings: `MAX_SECTION_PASSAGES` and `SECTION_TITLE_MATCH` in `config.py`.
+
+**Results:** the used-car rule is now found with both sets of queries the small model wrote for that question on 2026-12-22. All 35 `eval.json` questions still pass, and 12 of them get a section added. In testing it added about 230 tokens per question on average, well under a tenth of a cent. On five new questions search already found everything, so it made no difference there.
+
+**Tried and dropped:** putting the headings above a passage into its text (it lost 2-3 of the 35 questions), trusting keywords more for the written queries, and adding only the most relevant parts of a section (the used-car rule scored 12th of 13).
+
+**Side effect:** passage IDs in the 1040 Instructions shifted. A follow-up in a chat saved before this can send Claude the wrong passages for its earlier questions. New chats aren't affected.
+
 ## Things to watch
 
 - **Mixed editions:** Pub 17 is the 2025 edition, while Pubs 505, 523, 596, 915, 925 and others are 2026 (Pubs 509 and 926 are 2027). A question about deadlines or amounts can pull passages from different tax years. Show the edition with every source, and consider choosing one tax year per publication when downloading.
@@ -294,8 +310,7 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 
 1. When there are API credits: finish the check in step 8 and the effort test in step 9.
 2. Put the app online (step 12).
-3. Get the used-car rule to Claude: the passage is in the database, but search doesn't rank it high enough (step 8).
-4. Optionally, send Claude the whole section around a matched chunk (or its neighbours) for more context, instead of enlarging chunks.
+3. When there are API credits: run the answer evaluation again to check step 13.
 
 ## Possible later: AWS
 

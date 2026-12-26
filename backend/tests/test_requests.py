@@ -30,6 +30,14 @@ def test_tenth_question_is_accepted(client):
     assert send(client, *nine_turns, ask_question("The tenth question")) == 200
 
 
+def test_follow_up_accepts_every_source_an_answer_can_have(client):
+    from ask import TOP_k
+    from config import MAX_SECTION_PASSAGES
+    most = TOP_k + MAX_SECTION_PASSAGES     # the search results and a whole section
+    first = {**ask_question("A question"), "source_ids": [f"p17-{i:04d}" for i in range(most)]}
+    assert send(client, first, answer("An answer"), ask_question("Another question")) == 200
+
+
 BAD_CONVERSATIONS = {
     "nothing": [],
     "question too short": [ask_question("hi")],

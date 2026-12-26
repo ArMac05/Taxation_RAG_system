@@ -16,9 +16,11 @@ from config import (
     EMBED_MODEL,
     KEYWORD_DB,
     KEYWORD_WEIGHT,
+    MAX_SECTION_PASSAGES,
     QUERY_PREFIX,
     RRF_K,
     SEARCH_CANDIDATES,
+    SECTION_TITLE_MATCH,
     MODEL_NAME
 )
 from keywords import keyword_query
@@ -27,6 +29,7 @@ from prompts import REFUSAL_ANSWER, SEARCH_QUERY_PROMPT, SYSTEM_PROMPT
 load_dotenv() # reads .env for API Key
 
 TOP_k:int = 15
+MAX_SOURCES:int = TOP_k + MAX_SECTION_PASSAGES   # a whole section can be added (see add_section)
 
 # Writes search queries from the user's question (see write_search_queries)
 QUERY_MODEL:str = "claude-haiku-5-5"
@@ -254,12 +257,42 @@ def write_search_queries(messages:list[ChatMessage]) -> list[str]:
         return []
 
 
+def add_section(chunks:list[dict[str, str]], queries:list[str]) -> list[dict[str, str]]:
+    """
+    If a result opens a section whose title clearly matches one of the queries, add the
+    rest of that section after it, in page order (parts that search found by itself keep
+    their place). An opening such as "You may be able to
+    deduct car loan interest" leaves the conditions for later, and those passages rarely
+    name the topic themselves, so search can't find them. Adds at most one section.
+    """
+    openers = [c for c in chunks if c.get("section_rest")]
+    if not openers:
+        return chunks
+    with embedder_lock:
+        vectors:list[list[float]] = embedder.encode(
+            [c["section_title"] for c in openers] + queries).tolist()
+    titles, wanted = vectors[:len(openers)], vectors[len(openers):]
+    # The model's vectors have length 1, so this is their cosine similarity
+    scores:list[float] = [
+        max(sum(a * b for a, b in zip(title, query)) for query in wanted) for title in titles
+    ]
+    best:int = scores.index(max(scores))
+    if scores[best] < SECTION_TITLE_MATCH:
+        return chunks
+    opener = openers[best]
+    present:set[str] = {c["id"] for c in chunks}
+    rest = load_chunks([i for i in opener["section_rest"].split(",") if i not in present])
+    after:int = chunks.index(opener) + 1
+    return chunks[:after] + rest + chunks[after:]
+
+
 def retrieve_for_conversation(messages:list[ChatMessage]) -> list[dict[str, str]]:
     """
     Search for the latest question in several ways and merge the rankings:
       - the user's own words, and for a follow-up also with the earlier questions
         included (weighted lower, so a change of topic still wins)
       - queries written by a small model in the publications' wording
+    Then add the rest of a section if its opening was found (see add_section).
     """
     latest, with_context = search_text(messages)
     own_words = rank_ids(latest, SEARCH_CANDIDATES)
@@ -268,15 +301,17 @@ def retrieve_for_conversation(messages:list[ChatMessage]) -> list[dict[str, str]
             [own_words, rank_ids(with_context, SEARCH_CANDIDATES)],
             weights=[1.0, CONTEXT_WEIGHT],
         )
-    written = [rank_ids(q, SEARCH_CANDIDATES) for q in write_search_queries(messages)]
-    if not written:
-        return load_chunks(own_words[:TOP_k])
+    queries:list[str] = write_search_queries(messages)
+    if not queries:
+        return add_section(load_chunks(own_words[:TOP_k]), [latest])
+    written = [rank_ids(q, SEARCH_CANDIDATES) for q in queries]
     # Together the written queries count as much as the user's own words. With full
     # weight each, they pushed out good results the user's words had found.
-    return load_chunks(reciprocal_rank_fusion(
+    merged = reciprocal_rank_fusion(
         [own_words] + written,
         weights=[1.0] + [1.0 / len(written)] * len(written),
-    )[:TOP_k])
+    )
+    return add_section(load_chunks(merged[:TOP_k]), [latest] + queries)
 
 
 def user_turn(question:str, sources:list[Source]) -> str:
@@ -307,7 +342,7 @@ def prepare(messages:list[ChatMessage]) -> tuple[list[Source], dict[str, Any]]:
         elif i == len(messages) - 1:
             api_messages.append({"role": "user", "content": user_turn(m.content, sources)})
         else:
-            earlier = [to_source(c) for c in load_chunks(m.source_ids[:TOP_k])]
+            earlier = [to_source(c) for c in load_chunks(m.source_ids[:MAX_SOURCES])]
             api_messages.append({"role": "user", "content": user_turn(m.content, earlier)})
 
     request:dict[str, Any] = dict(

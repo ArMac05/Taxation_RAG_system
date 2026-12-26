@@ -31,6 +31,7 @@ from config import (
     DIGEST_PUBS,
     EMBED_MODEL,
     KEYWORD_DB,
+    MAX_SECTION_PASSAGES,
 )
 
 NS: dict[str, str] = {
@@ -67,6 +68,12 @@ BLOCK_TAGS: frozenset[str] = frozenset({
 })
 HEADING_TAGS: frozenset[str] = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
+# Titles the IRS styles to look like headings without marking them as headings, mostly in
+# the 1040 Instructions ("Part IV No Tax on Car Loan Interest"). The numbers are their
+# level, like the 1 in h1: smaller is further out.
+STYLED_HEADINGS: dict[str, int] = {"section-head": -1, "subsect-head": 0, "hd1-hd": 1, "hd2-hd": 2}
+MAX_STYLED_HEADING_CHARS:int = 120   # longer ones contain text too, so read them as text
+
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -88,6 +95,7 @@ class Block:
     section_path: list[str] = field(default_factory=list)
     anchor: str = ""     # IRS anchor of the current section, for deep links
     file: str = ""       # content file inside the EPUB
+    parents: list[str] = field(default_factory=list)   # for a heading: those above it, outermost first
 
 
 @dataclass
@@ -97,6 +105,7 @@ class Chunk:
     section_path: list[str]
     heading: str
     anchor: str
+    heading_path: tuple[str, ...] = ()   # the headings it's under, ending with its own
 
 
 INVISIBLE_CHARS = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
@@ -317,6 +326,18 @@ def table_to_lines(table: Tag) -> list[str] | None:
     return titles + lines
 
 
+def heading_level(tag: Tag) -> int | None:
+    """How deep a heading is (h1 -> 1), or None if this isn't a heading."""
+    name: str = tag.name.lower()
+    if name in HEADING_TAGS:
+        return int(name[1])
+    if name == "div":
+        for css_class in tag.get("class") or []:
+            if css_class in STYLED_HEADINGS and len(clean(tag.get_text(" "))) <= MAX_STYLED_HEADING_CHARS:
+                return STYLED_HEADINGS[css_class]
+    return None
+
+
 def extract_blocks(soup: BeautifulSoup, file: str,
                    toc: dict[tuple[str, str], list[str]],
                    skip_links: set[str]) -> list[Block]:
@@ -329,6 +350,7 @@ def extract_blocks(soup: BeautifulSoup, file: str,
     blocks: list[Block] = []
     buffer: list[str] = []
     state = {"path": toc.get((file, ""), []), "anchor": ""}
+    open_headings: list[tuple[int, str]] = []   # (level, text) of the headings we're under
 
     def emit(kind: str, text: str) -> None:
         text = clean(text)
@@ -372,9 +394,16 @@ def extract_blocks(soup: BeautifulSoup, file: str,
             if name == "br":
                 buffer.append(" ")
                 continue
-            if name in HEADING_TAGS:
+            level = heading_level(child)
+            if level is not None:
                 flush()
-                emit("heading", child.get_text(" "))
+                text = clean(child.get_text(" "))
+                if text:
+                    while open_headings and open_headings[-1][0] >= level:
+                        open_headings.pop()
+                    emit("heading", text)
+                    blocks[-1].parents = [t for _, t in open_headings]
+                    open_headings.append((level, text))
                 continue
             if name == "table":
                 lines = table_to_lines(child)
@@ -451,6 +480,8 @@ class Chunker:
         chunks: list[Chunk] = []
         units: list[tuple[str, int, bool]] = []   # (text, tokens, is_heading)
         latest_heading = ""
+        latest_path: tuple[str, ...] = ()
+        path: tuple[str, ...] = ()                # of the current chunk: its first heading
 
         def used() -> int:
             return sum(n for _, n, _ in units)
@@ -459,7 +490,7 @@ class Chunker:
             return any(not h for _, _, h in units)
 
         def close() -> None:
-            nonlocal units
+            nonlocal units, path
             if has_text():
                 label = next((t for t, _, h in units if h), latest_heading)
                 chunks.append(Chunk(
@@ -468,14 +499,17 @@ class Chunker:
                     section_path=first.section_path,
                     heading=label,
                     anchor=first.anchor,
+                    heading_path=path or latest_path,
                 ))
-            units = []
+            units, path = [], ()
 
         for block in blocks:
             if block.kind == "heading":
                 if has_text() and used() >= MIN_CHUNK_TOKENS:
                     close()
                 latest_heading = block.text
+                latest_path = (*block.parents, block.text)
+                path = path or latest_path
                 units.append((block.text, self.count(block.text), True))
                 while used() > self.size and len(units) > 1:
                     units.pop(0)                  # absurdly long run of headings
@@ -550,6 +584,8 @@ def chunk_metadata(pub: Publication, c: Chunk) -> dict[str, str]:
         "url": f"{pub.url}#{c.anchor}" if c.anchor else pub.url,
         "source_file": pub.source_file,
         "also_in": "",   # other publications with the same passage (set by deduplicate)
+        "section_title": "",   # for a passage that opens a section: its title, and the
+        "section_rest": "",    # IDs of the passages below it (set by link_sections)
     }
 
 
@@ -610,6 +646,28 @@ def deduplicate(embeddings: np.ndarray, pub_ids: list[str], texts: list[str],
     return sorted(kept), also_in
 
 
+def link_sections(ids: list[str], metadatas: list[dict[str, str]],
+                  paths: list[tuple[str, ...]], limit: int = MAX_SECTION_PASSAGES) -> int:
+    """
+    For each passage that opens a section with others below it, store the section's title
+    and the others' IDs, so search can add the whole section. Sections with more than
+    `limit` passages are left alone. Returns how many passages open a section.
+    """
+    below: dict[tuple, list[str]] = {}
+    for chunk_id, meta, path in zip(ids, metadatas, paths):
+        for depth in range(1, len(path)):
+            below.setdefault((meta["pub_id"], meta["section"], path[:depth]), []).append(chunk_id)
+    linked = 0
+    for meta, path in zip(metadatas, paths):
+        rest = below.get((meta["pub_id"], meta["section"], path), []) if path else []
+        if 0 < len(rest) <= limit:
+            # "Part IV No Tax on Car Loan Interest": the number says nothing about the topic
+            meta["section_title"] = re.sub(r"^(Part|Step|Chapter) [\dIVX]+\.?\s+", "", path[-1])
+            meta["section_rest"] = ",".join(rest)
+            linked += 1
+    return linked
+
+
 def build_keyword_index(ids: list[str], texts: list[str],
                         metadatas: list[dict[str, str]], path: str = KEYWORD_DB) -> None:
     """
@@ -642,6 +700,7 @@ def main() -> None:
     ids: list[str] = []
     texts: list[str] = []
     metadatas: list[dict[str, str]] = []
+    heading_paths: list[tuple[str, ...]] = []
     seen_ids: dict[str, str] = {}
 
     for path in epubs:
@@ -658,6 +717,7 @@ def main() -> None:
             ids.append(f"{pub.pub_id}-{i:04d}")
             texts.append(c.text)
             metadatas.append(chunk_metadata(pub, c))
+            heading_paths.append(c.heading_path)
         print(f"{pub.pub_id:<8} {len(chunks):>5} chunks  {pub.title}")
 
     longest: int = max(chunker.count(t) for t in texts)
@@ -676,6 +736,8 @@ def main() -> None:
     ids = [ids[i] for i in keep]
     texts = [texts[i] for i in keep]
     metadatas = [metadatas[i] for i in keep]
+    linked = link_sections(ids, metadatas, [heading_paths[i] for i in keep])
+    print(f"{linked} passages open a section that can be added whole")
     embeddings = vectors[keep].tolist()
 
     client = chromadb.PersistentClient(path="db")
