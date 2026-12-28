@@ -30,10 +30,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       # The tests use fakes for the embedding model and the vector database (see
-      # tests/conftest.py), so skip those packages: they are several gigabytes
+      # tests/conftest.py), so skip the packages that only those need
       - name: Install packages
         run: |
-          grep -vE '^(chromadb|sentence-transformers|EbookLib)==' requirements.txt > ci.txt
+          grep -vE '^(chromadb|onnxruntime|tokenizers|huggingface_hub)==' requirements.txt > ci.txt
           pip install -r ci.txt pytest
       - name: Run the tests
         run: python -m pytest tests -v

@@ -1,4 +1,5 @@
-EMBED_MODEL:str = "all-MiniLM-L6-v2"
+EMBED_MODEL:str = "sentence-transformers/all-MiniLM-L6-v2"
+EMBED_REVISION:str = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"   # an exact version, so it can't change
 QUERY_PREFIX:str = " "
 
 # Ingestion

@@ -1,10 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
 
-# CPU-only PyTorch: the default Linux wheel pulls in GBs of CUDA libraries.
-# Pinned here because requirements.txt would install the default one.
-RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
-
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
