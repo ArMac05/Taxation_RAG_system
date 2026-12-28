@@ -46,8 +46,22 @@ RATE_LIMITS:tuple[tuple[int, int], ...] = (
 
 limiter = RateLimiter(RATE_LIMITS)
 
+def client_address(request:Request) -> str:
+    """
+    The visitor's IP address. On AWS Lambda every request reaches the app from the
+    adapter inside the container, which passes on what AWS recorded in a header.
+    Only trusted there: anywhere else a visitor could send that header themselves.
+    """
+    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        try:
+            context = json.loads(request.headers["x-amzn-request-context"])
+            return str(context["http"]["sourceIp"])
+        except (KeyError, TypeError, ValueError):
+            log.warning("No visitor address from Lambda")
+    return request.client.host if request.client else "unknown"
+
 def rate_limit(request:Request) -> None:
-    client:str = request.client.host if request.client else "unknown"
+    client:str = client_address(request)
     retry_after = limiter.check(client)
     if retry_after is not None:
         raise HTTPException(
