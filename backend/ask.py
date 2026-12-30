@@ -39,8 +39,9 @@ MAX_QUERIES:int = 4
 log = logging.getLogger("ask")
 
 # How much Claude thinks before answering: low, medium or high. Lower starts sooner.
-# Set in the environment only to compare levels with eval_answers.py.
-ANSWER_EFFORT:str = os.getenv("ANSWER_EFFORT", "high")
+# Medium scored the same as high on unseen questions and starts about 3 seconds sooner;
+# low gave a confident wrong answer (step 14 in docs/plan.md).
+ANSWER_EFFORT:str = os.getenv("ANSWER_EFFORT", "medium")
 # Claude's thinking counts towards this too, so it's well above a normal answer's length
 MAX_OUTPUT_TOKENS:int = 5000
 
