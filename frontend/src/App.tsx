@@ -52,7 +52,7 @@ function getErrorMessage(error: unknown): string {
     return 'The answer was interrupted. Please try again.'
   }
   if (error instanceof TypeError) {
-    return "Can't reach the server. Check that the backend is running."
+    return "Can't reach the server. Please try again in a moment."
   }
   return 'Something went wrong. Please try again.'
 }

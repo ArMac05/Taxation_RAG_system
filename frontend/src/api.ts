@@ -1,4 +1,15 @@
-const API_URL = import.meta.env.VITE_API_URL
+// AWS gives the backend's address with a slash at the end, which the paths below add too
+const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+
+// On AWS Lambda the backend sleeps when nobody uses it, and takes about 5 seconds to
+// start. Called when the page opens, so it's usually ready by the first question.
+export async function wakeServer(): Promise<void> {
+  try {
+    await fetch(`${API_URL}/health`)
+  } catch {
+    // If it can't be reached, asking a question shows the error
+  }
+}
 
 // Matches Source in backend/ask.py. The metadata fields are optional because
 // answers saved in history before multi-publication search only have

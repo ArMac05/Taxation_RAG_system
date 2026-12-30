@@ -1,7 +1,9 @@
 import json
 import logging
 import os
+import shutil
 import sqlite3
+import tempfile
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -50,8 +52,25 @@ CONTEXT_QUESTIONS:int = 2      # earlier questions that also steer the search
 CONTEXT_WEIGHT:float = 0.5     # their weight against the latest question (1.0)
 
 
+def writable_database(folder:str = "db") -> str:
+    """
+    ChromaDB won't open a database it can't write to, even just to search it. On AWS
+    Lambda only the temporary folder can be written to, so use a copy there.
+    """
+    if os.access(folder, os.W_OK) or not os.path.exists(folder):
+        return folder
+    copy:str = os.path.join(tempfile.mkdtemp(), "db")
+    # copyfile leaves out the permissions, which could make the copy read-only too
+    shutil.copytree(folder, copy, copy_function=shutil.copyfile)
+    os.chmod(copy, 0o700)
+    for parent, folders, _ in os.walk(copy):
+        for name in folders:
+            os.chmod(os.path.join(parent, name), 0o700)
+    return copy
+
+
 embedder = Embedder()
-collection = chromadb.PersistentClient(path="db").get_collection(COLLECTION)
+collection = chromadb.PersistentClient(path=writable_database()).get_collection(COLLECTION)
 llm = anthropic.Anthropic(
     default_headers={
         "anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]
