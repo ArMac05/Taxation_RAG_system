@@ -26,7 +26,7 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 9. Lower effort, for a faster start | **Paused:** no API credits |
 | 10. Automated tests | **Done** (2026-12-23) |
 | 11. Website improvements | **Done** (2026-12-23) |
-| 12. Putting it online | **In progress**: the backend runs on AWS Lambda, not public yet |
+| 12. Putting it online | **In progress**: online on AWS, waiting for Claude credits and the API key |
 | 13. Whole sections in search | **Built** (2026-12-25); not tried with the real Claude yet |
 
 ## Path 1: system design
@@ -288,9 +288,9 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
    It also handled 6 questions at once on a container limited to 512 MB. A host with 1 GB is comfortable.
 2. **Choose where to host.** Decided (2026-12-28): AWS, in `us-east-1`. It's free or nearly free for a portfolio, and other AWS services may be used later.
    - **Backend: Lambda**, running the same Docker image. It sleeps when nobody uses it. Lambda runs the app as another user and only lets it write to `/tmp`, so the model has its own folder and the database is copied when the app starts (`writable_database()` in `ask.py`). Search takes 0.2-0.3 seconds there. Waking up takes about 5 seconds, or 30 for the first start after an upload.
-   - **Website: S3 and CloudFront**, described in `infra/website.yaml` and uploaded by `infra/deploy-website.sh`. It wakes the backend when the page opens. Prepared, not created yet.
+   - **Website: S3 and CloudFront**, described in `infra/website.yaml` and uploaded by `infra/deploy-website.sh`. It wakes the backend when the page opens. Live at https://drzadasf30rhx.cloudfront.net (2026-12-29), with a placeholder API key, so questions show an error for now.
 3. **Predicted cost:** about $1-5 a month for 50-200 questions, nearly all of it Claude at up to 2.5 cents a question. AWS is about 5 cents. A $5 budget alert covers AWS only.
-4. **Before anyone else uses it:** set the spending cap in the Claude Console with auto-reload off, enter the API key in the function's settings, and set `ALLOWED_ORIGINS` to the website's address. The rate limit is weaker on Lambda, because each running copy counts separately, so the cap is the real protection.
+4. **Before anyone else uses it:** set the spending cap in the Claude Console with auto-reload off, and enter the API key and workspace ID in the function's settings. (`ALLOWED_ORIGINS` is already set to the website's address.) The rate limit is weaker on Lambda, because each running copy counts separately, so the cap is the real protection.
 5. **Build for the right kind of server.** An image built on an Apple Silicon Mac only runs on ARM, so the function is set to ARM. Build with `--provenance=false`, or Lambda may refuse the image.
 6. **Optionally, deploy automatically** after the tests pass on `main`.
 
