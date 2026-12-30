@@ -21,6 +21,9 @@ ENV HF_HUB_OFFLINE=1
 # everything in /opt/extensions; anywhere else it's ignored.
 COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
 ENV AWS_LWA_PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/health AWS_LWA_INVOKE_MODE=response_stream
+# The first start after an upload can take longer than the 10 seconds Lambda allows. Without
+# this, it would give up and start again from the beginning.
+ENV AWS_LWA_ASYNC_INIT=true
 
 EXPOSE 8000
 CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
