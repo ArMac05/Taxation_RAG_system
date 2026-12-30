@@ -12,6 +12,7 @@ Usage (from backend/):
   python eval_answers.py --cases a,b,c          paid: run some cases
   python eval_answers.py                        paid: run every case (variant "baseline")
   python eval_answers.py --variant v1 --reps 2  paid: a variant after changing the app
+  python eval_answers.py --unseen --variant v7  paid: the questions the app was never tuned on
   python eval_answers.py --summary              free: reprint the summary of a finished run
   python eval_answers.py --judge-check          paid (3 judge calls): the judge must fail bad answers
   python eval_answers.py --approve-harness      record the current runner and cases as approved
@@ -45,9 +46,12 @@ ROOT = Path(__file__).resolve().parent.parent
 FLOW_DIR = ROOT / ".claude" / "hillclimb" / "answers"
 STATE_FILE = FLOW_DIR / "_state.json"
 CASES_FILE = Path(__file__).resolve().parent / "eval_answers.json"
+# Questions nobody has tuned the app on. Once a fix is made because one of them failed,
+# they are used up: write new ones for the next honest check.
+UNSEEN_FILE = Path(__file__).resolve().parent / "eval_unseen.json"
 # Files whose changes need re-approval before a paid run: the runner and the cases.
 # The app (ask.py) is deliberately not listed: it is what variants change.
-HARNESS_PATHS = ["backend/eval_answers.py", "backend/eval_answers.json"]
+HARNESS_PATHS = ["backend/eval_answers.py", "backend/eval_answers.json", "backend/eval_unseen.json"]
 
 JUDGE_MODEL = "claude-opus-5-5"
 CASE_TIMEOUT_S = 180       # hard ceiling per (case, rep), whatever the stream is doing
@@ -516,6 +520,7 @@ def main() -> None:
     parser.add_argument("--variant", default="baseline", help='"baseline" or v1, v2, ...')
     parser.add_argument("--reps", type=int, default=1, help="runs per case")
     parser.add_argument("--cases", help="comma-separated case ids (default: all)")
+    parser.add_argument("--unseen", action="store_true", help="use eval_unseen.json; needs its own --variant")
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--summary", action="store_true")
@@ -525,7 +530,8 @@ def main() -> None:
 
     if not re.fullmatch(r"baseline|v\d+", args.variant):
         raise SystemExit('--variant must be "baseline" or v1, v2, ... (the report ignores other names)')
-    cases = json.loads(CASES_FILE.read_text())
+    all_cases = json.loads((UNSEEN_FILE if args.unseen else CASES_FILE).read_text())
+    cases = all_cases
     if args.cases:
         wanted = set(args.cases.split(","))
         unknown = wanted - {c["id"] for c in cases}
@@ -556,6 +562,10 @@ def main() -> None:
     if args.judge_check:
         judge_check(json.loads(CASES_FILE.read_text()))
         return
+
+    other = {r["prompt_id"] for r in read_jsonl(variant_dir / "results.jsonl")} - {c["id"] for c in all_cases}
+    if other:
+        raise SystemExit(f"{args.variant} already holds results for the other set of questions: use a new --variant")
 
     done = {(r["prompt_id"], r["rep"]) for r in read_jsonl(variant_dir / "results.jsonl")}
     jobs = [(c, rep) for c in cases for rep in range(args.reps) if (c["id"], rep) not in done]
@@ -604,7 +614,7 @@ def main() -> None:
                 hung = True
     pool.shutdown(wait=not hung, cancel_futures=True)
     print(f"Finished in {time.monotonic() - started:.0f}s")
-    summarize(variant_dir, json.loads(CASES_FILE.read_text()))
+    summarize(variant_dir, all_cases)
     if hung:
         os._exit(0)      # don't wait for a hung call to finish
 

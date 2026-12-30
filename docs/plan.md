@@ -22,12 +22,13 @@ Until Path 2 starts, keep the work scoped to the chat. Avoid choices that would 
 | 5. Conversations | **Done** (2026-12-20) |
 | 6. Streaming | **Done** (2026-12-20) |
 | 7. Evaluation of conversations and answers | **Done** (2026-12-22) |
-| 8. Better answers: prompt and search | **Built** (2026-12-22); one check left |
-| 9. Lower effort, for a faster start | **Paused:** no API credits |
+| 8. Better answers: prompt and search | **Done** (2026-12-29) |
+| 9. Lower effort, for a faster start | **Done** (2026-12-29): medium |
 | 10. Automated tests | **Done** (2026-12-23) |
 | 11. Website improvements | **Done** (2026-12-23) |
-| 12. Putting it online | **In progress**: online on AWS, waiting for Claude credits and the API key |
-| 13. Whole sections in search | **Built** (2026-12-25); not tried with the real Claude yet |
+| 12. Putting it online | **Online** (2026-12-29) on AWS |
+| 13. Whole sections in search | **Built** (2026-12-25); the car question passes with the real Claude |
+| 14. Testing on unseen questions | **Done** (2026-12-29): 17 of 20 |
 
 ## Path 1: system design
 
@@ -231,11 +232,11 @@ The baseline first scored 21 of 26. Two cases demanded facts their question didn
 - **Social Security:** doesn't say up to 85% can be taxable. The question asks when benefits start being taxed, so the case may be too strict.
 - **Roth withdrawal:** once claimed a first-home withdrawal can count before the 5-year period ends, which is wrong. The next 5 tries were correct. A prompt line on exceptions was added in response.
 
-**Left to check:** the query-writing code was overwritten by accident and restored. It hasn't run against the real Claude since, because the API account ran out of credits. The tests in step 10 show that it's connected properly and that the fallback works.
+**Checked (2026-12-29):** query writing works with the real Claude, on the live site and in every evaluation run since.
 
-## Step 9: Lower effort — paused
+## Step 9: Lower effort — done
 
-`ANSWER_EFFORT` in `ask.py` sets how much Claude thinks before answering (`high` by default). First test, on the 8 hardest cases with 3 runs each:
+`ANSWER_EFFORT` in `ask.py` sets how much Claude thinks before answering (`medium` by default since 2026-12-29). First test, on the 8 hardest cases with 3 runs each:
 
 | | High | Low |
 |---|---|---|
@@ -245,10 +246,7 @@ The baseline first scored 21 of 26. Two cases demanded facts their question didn
 
 Low looks promising but isn't proven: this ran on the old search by accident, so three cases failed every time and couldn't show a difference.
 
-**When there are API credits again:**
-
-1. Confirm the query writing works (about a cent). Its fallback hides failures, so check for "Search queries not written" in the logs.
-2. Rerun high against low (about $1.80). Switch to low if quality holds; otherwise try medium.
+It was tested again with the current search in step 14, and medium was chosen.
 
 ## Step 10: Automated tests — done
 
@@ -288,7 +286,7 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
    It also handled 6 questions at once on a container limited to 512 MB. A host with 1 GB is comfortable.
 2. **Choose where to host.** Decided (2026-12-28): AWS, in `us-east-1`. It's free or nearly free for a portfolio, and other AWS services may be used later.
    - **Backend: Lambda**, running the same Docker image. It sleeps when nobody uses it. Lambda runs the app as another user and only lets it write to `/tmp`, so the model has its own folder and the database is copied when the app starts (`writable_database()` in `ask.py`). Search takes 0.2-0.3 seconds there. Waking up takes about 5 seconds, or 30 for the first start after an upload.
-   - **Website: S3 and CloudFront**, described in `infra/website.yaml` and uploaded by `infra/deploy-website.sh`. It wakes the backend when the page opens. Live at https://drzadasf30rhx.cloudfront.net (2026-12-29), with a placeholder API key, so questions show an error for now.
+   - **Website: S3 and CloudFront**, described in `infra/website.yaml` and uploaded by `infra/deploy-website.sh`. It wakes the backend when the page opens. Live at https://drzadasf30rhx.cloudfront.net (2026-12-29) and answering with the real Claude.
 3. **Predicted cost:** about $1-5 a month for 50-200 questions, nearly all of it Claude at up to 2.5 cents a question. AWS is about 5 cents. A $5 budget alert covers AWS only.
 4. **Before anyone else uses it:** set the spending cap in the Claude Console with auto-reload off, and enter the API key and workspace ID in the function's settings. (`ALLOWED_ORIGINS` is already set to the website's address.) The rate limit is weaker on Lambda, because each running copy counts separately, so the cap is the real protection.
 5. **Build for the right kind of server.** An image built on an Apple Silicon Mac only runs on ARM, so the function is set to ARM. Build with `--provenance=false`, or Lambda may refuse the image.
@@ -309,6 +307,31 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 
 **Side effect:** passage IDs in the 1040 Instructions shifted. A follow-up in a chat saved before this can send Claude the wrong passages for its earlier questions. New chats aren't affected.
 
+## Step 14: Testing on unseen questions — done
+
+The 27 questions in `eval_answers.json` were also used to improve the app, so its score on them is flattering. `eval_unseen.json` has 20 new ones on topics not tested before, with facts taken from the publications' text rather than the app's search. Run them with `--unseen`.
+
+| Questions | Effort | Passed | First words (median) | Cost per question |
+|---|---|---|---|---|
+| 27 used before (`v5`) | high | 26 | 4.1 s | 2.4 cents |
+| 27 used before (`v6`) | low | 25 | 0.7 s | 2.0 cents |
+| **20 unseen** (`v7`) | high | **17** | 4.2 s | 2.3 cents |
+| **20 unseen** (`v8`) | medium | **17** | 0.8 s | 1.9 cents |
+
+**So 85% is the honest score** (95% interval: 64-95%). Every answer that needed a source cited a correct publication, and all requests that should be declined were.
+
+**Decision: medium effort.** It failed the same three questions as high, and is faster and slightly cheaper. Low was ruled out: asked about a Roth withdrawal, it opened with "Yes, most likely" when the answer was no. Medium hasn't been tried on that question.
+
+**Failed at both levels, left for later:**
+
+- **Side income from deliveries:** the $400 limit and 15.3% self-employment tax rate (Pub. 334) weren't found.
+- **Selling an inherited house:** the rule that its basis is the market value at the date of death (Pubs. 523 and 551) wasn't found.
+- **Rental loss at $160,000 income:** the conclusion was right, but it didn't state the $150,000 cutoff (Pub. 925).
+
+In each case the rule is in the database, but search didn't bring it up. The app said what it couldn't find instead of making something up. The Social Security question (step 8) also passes in some runs and not others, because the search queries are written anew each time.
+
+Fixing these uses the questions up: the next honest check needs new ones.
+
 ## Things to watch
 
 - **Mixed editions:** Pub 17 is the 2025 edition, while Pubs 505, 523, 596, 915, 925 and others are 2026 (Pubs 509 and 926 are 2027). A question about deadlines or amounts can pull passages from different tax years. Show the edition with every source, and consider choosing one tax year per publication when downloading.
@@ -321,13 +344,12 @@ Two backend pieces moved into their own files so they can be tested alone: `keyw
 
 ## Later steps (Path 1)
 
-1. When there are API credits: finish the check in step 8 and the effort test in step 9.
-2. Put the app online (step 12).
-3. When there are API credits: run the answer evaluation again to check step 13.
+1. Write the README for the portfolio: screenshot, diagram and live link.
+2. Fix the searches that failed in step 14.
 
-## Possible later: AWS
+## Possible later: more AWS services
 
-Not planned for now. If it's picked up:
+The app itself runs on AWS (step 12). Other services aren't planned for now. If it's picked up:
 
 - **S3** could store the EPUBs. It's simple and cheap.
 - **OpenSearch Serverless** could replace both ChromaDB and the keyword index. Use a NextGen collection, which stops charging for compute when idle; Classic ones have a minimum charge of about $350 a month. It isn't expected to improve the answers.
